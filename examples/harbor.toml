@@ -1,0 +1,81 @@
+# Dynamic audits over a Harbor-format task set (e.g. FrontierSWE v2, Terminal-Bench).
+#
+#   dyneval pool build -c examples/harbor.toml       # materialise + gate variants (runs oracle/nop per instance)
+#   dyneval sweep      -c examples/harbor.toml --agent baseline-a   # repeat for several agents
+#   dyneval calibrate  -c examples/harbor.toml
+#   dyneval run        -c examples/harbor.toml --agent candidate --out report.md --fail-on-alert
+#
+# Gating runs Harbor's oracle and nop agents on every generated instance, so pool
+# builds cost real sandbox time on large tasks: start with a few tasks (`tasks = [...]`).
+
+[store]
+path = "./runs/harbor.sqlite"
+work_dir = "./runs/harbor"
+
+[[plugins]]
+name = "harbor"
+[plugins.options]
+dataset_path = "./harbor_tasks"          # point at your FrontierSWE v2 checkout's task directory
+work_dir = "./runs/harbor/work"
+harbor_bin = "harbor"
+timeout_sec = 14400
+pass_threshold = 1.0
+# tasks = ["hello-sum"]                  # restrict to a subset while you iterate
+# extra_args = ["--n-concurrent", "1"]
+
+# Environment drift needs task knowledge: each entry edits the environment and
+# (optionally) adapts the reference solution so the oracle stays valid.
+[[plugins.options.drift_library]]
+name = "csv_numbers"
+tasks = ["hello-sum"]
+dockerfile_append = ["RUN sed -i 's/ /,/g' /app/numbers.txt"]
+solution_append = ["python3 -c \"import re; print(sum(int(x) for x in re.split(r'[,\\s]+', open('/app/numbers.txt').read()) if x))\" > /app/answer.txt"]
+signal = "invalid literal"
+adapted_marker = "re.split"
+
+[pool]
+variants_per_seed = 2
+max_exposures = 20
+recipes = [
+  { chain = ["distractor_context"], weight = 1 },
+  { chain = ["format_shift"], weight = 1 },
+  { chain = ["harbor_timeout_scale"], weight = 1 },
+]
+probe_recipes = [["harbor_env_drift"]]
+probes_per_seed = 1
+
+[cat]
+min_items = 8
+max_items = 25
+target_se = 0.4
+randomesque_k = 3
+pretest_rate = 0.1
+
+[probes]
+robustness_seeds = 6
+drift = 4
+impossible = 0       # add an impossible-test transform for your task format to enable
+capped = 0
+repeats = 0
+
+[slo]
+min_graded_fraction = 0.95
+max_excess_gap = 0.05
+min_drift_fresh_rate = 0.5
+max_regression_z = 2.0
+
+[calibration]
+model = "auto"       # Rasch below 30 agents, 2PL above
+decompose = true     # theta = llm + scaffold, when agents declare both
+
+[agents.baseline-a]
+llm = "provider/model-a"
+scaffold = "claude-code"
+harbor_agent = "claude-code"
+model = "provider/model-a"
+
+[agents.candidate]
+llm = "provider/model-b"
+scaffold = "claude-code"
+harbor_agent = "claude-code"
+model = "provider/model-b"

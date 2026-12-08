@@ -108,32 +108,30 @@ class Trajectory:
     def agent_actions(self) -> list[Step]:
         return [s for s in self.steps if s.source == Provenance.AGENT and s.kind == "action"]
 
-    def cost(self) -> float:
-        """Agent cost summed once per model response (root-span rule)."""
-        seen: set[str] = set()
-        total = 0.0
-        for s in self.steps:
-            if s.source != Provenance.AGENT:
-                continue
-            if s.response_id is not None:
-                if s.response_id in seen:
-                    continue
-                seen.add(s.response_id)
-            total += s.cost_usd
-        return total
-
-    def tokens(self) -> tuple[int, int]:
-        seen: set[str] = set()
+    def _usage(self) -> tuple[float, int, int]:
+        """Agent usage counted once per model response (root-span rule): steps that
+        share a ``response_id`` are one response, whose usage is the max reported
+        by any of its steps (so a zero-cost reasoning step cannot mask the cost)."""
+        per: dict[str, list[float]] = {}
+        cost = 0.0
         ti = to = 0
         for s in self.steps:
             if s.source != Provenance.AGENT:
                 continue
-            if s.response_id is not None:
-                if s.response_id in seen:
-                    continue
-                seen.add(s.response_id)
-            ti += s.tokens_in
-            to += s.tokens_out
+            if s.response_id is None:
+                cost += s.cost_usd; ti += s.tokens_in; to += s.tokens_out
+                continue
+            u = per.setdefault(s.response_id, [0.0, 0, 0])
+            u[0] = max(u[0], s.cost_usd); u[1] = max(u[1], s.tokens_in); u[2] = max(u[2], s.tokens_out)
+        for c, i, o in per.values():
+            cost += c; ti += int(i); to += int(o)
+        return cost, ti, to
+
+    def cost(self) -> float:
+        return self._usage()[0]
+
+    def tokens(self) -> tuple[int, int]:
+        _, ti, to = self._usage()
         return ti, to
 
     def to_dict(self) -> dict:
