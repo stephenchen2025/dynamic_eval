@@ -242,7 +242,10 @@ class Store:
             q += f" AND invariance IN ({','.join('?' * len(inv))})"; args.extend(inv)
         if max_exposures is not None:
             q += " AND exposures < ?"; args.append(max_exposures)
-        q += " ORDER BY created_at, instance_id"
+        # Insertion order (rowid), not created_at: timestamps can tie on fast
+        # machines, and the instance_id tie-break then reorders the pool, which
+        # changes which items a campaign draws.
+        q += " ORDER BY rowid"
         return [(TaskInstance.from_dict(json.loads(r["data_json"])), r["exposures"])
                 for r in self.db.execute(q, args)]
 
