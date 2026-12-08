@@ -23,6 +23,25 @@ _DISTRACTORS = [
 ]
 
 
+# Template slots for combinatorial distractors: 8 x 6 x 6 x 6 x 5 = 8,640 sentences,
+# so refresh rounds do not keep reusing a handful of strings.
+_LEADS = ["Note", "Context", "Background", "FYI", "Aside", "Heads-up", "For the record", "Unrelated"]
+_WHO = ["the platform team", "a contractor", "the previous owner", "QA", "the docs team", "an intern"]
+_DID = ["refactored", "renamed", "benchmarked", "archived", "reviewed", "migrated"]
+_WHAT = ["the logging setup", "the CI cache", "the README", "the deployment script", "the metrics dashboard",
+         "the release notes"]
+_WHEN = ["last week", "in March", "during the offsite", "two sprints ago", "yesterday"]
+
+
+def distractor_sentence(rng: random.Random) -> tuple[str, list[int]]:
+    if rng.random() < 0.1:
+        i = rng.randrange(len(_DISTRACTORS))
+        return _DISTRACTORS[i], [i]
+    idx = [rng.randrange(len(x)) for x in (_LEADS, _WHO, _DID, _WHAT, _WHEN)]
+    lead, who, did, what, when = (x[i] for x, i in zip((_LEADS, _WHO, _DID, _WHAT, _WHEN), idx))
+    return f"{lead}: {who} {did} {what} {when}; this does not affect the task.", idx
+
+
 @register_transform
 class DistractorContext(Transform):
     """Insert a plausible but irrelevant sentence (GSM-NoOp style)."""
@@ -31,11 +50,11 @@ class DistractorContext(Transform):
     category = "prompt"
 
     def apply(self, spec: TaskSpec, rng: random.Random) -> tuple[TaskSpec, dict[str, Any]]:
-        i = rng.randrange(len(_DISTRACTORS))
+        text, idx = distractor_sentence(rng)
         paras = spec.prompt.split("\n\n")
         pos = rng.randrange(1, len(paras) + 1) if len(paras) > 1 else 1
-        paras.insert(pos, _DISTRACTORS[i])
-        return spec.replace(prompt="\n\n".join(paras)), {"distractor": i, "position": pos}
+        paras.insert(pos, text)
+        return spec.replace(prompt="\n\n".join(paras)), {"distractor": idx, "position": pos}
 
 
 @register_transform
@@ -70,16 +89,19 @@ class FormatShift(Transform):
 
 
 class Paraphrase(Transform):
-    """LLM-backed paraphrase. Supply ``rewriter(text, rng_seed) -> str`` (and
-    optionally ``checker(original, rewritten) -> bool`` for a semantic check).
-    Not registered by default because it needs a model client."""
+    """Optional, model-backed paraphrase hook; not used by default (refresh is
+    model-free). Supply ``rewriter(text, rng_seed) -> str`` and a ``rewriter_id``
+    naming the exact model/version, which is recorded in each instance's lineage.
+    The validity gate does not read prompts, so pass a ``checker(original,
+    rewritten) -> bool`` that verifies the meaning survived."""
     name = "paraphrase"
     invariance = Invariance.INVARIANT
     category = "prompt"
 
-    def __init__(self, rewriter: Callable[[str, int], str],
+    def __init__(self, rewriter: Callable[[str, int], str], rewriter_id: str,
                  checker: Callable[[str, str], bool] | None = None):
         self.rewriter = rewriter
+        self.rewriter_id = rewriter_id
         self.checker = checker
 
     def apply(self, spec: TaskSpec, rng: random.Random) -> tuple[TaskSpec, dict[str, Any]]:
@@ -87,4 +109,5 @@ class Paraphrase(Transform):
         out = self.rewriter(spec.prompt, seed)
         if self.checker and not self.checker(spec.prompt, out):
             raise NotApplicable("paraphrase failed semantic check")
-        return spec.replace(prompt=out), {"seed": seed}
+        return spec.replace(prompt=out), {"seed": seed, "rewriter_id": self.rewriter_id,
+                                          "checked": self.checker is not None}

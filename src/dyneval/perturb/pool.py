@@ -46,7 +46,10 @@ class BuildReport:
 
 class PoolBuilder:
     def __init__(self, store: Store, plugin: EvalPlugin, work_dir: Path, *, rng_seed: int = 0,
-                 verify: bool = True):
+                 verify: bool = True, secret: str = ""):
+        # ``secret`` salts every variant's RNG: without it, anyone with the public code
+        # and the round number can regenerate the exact variants.
+        self.secret = secret
         self.store = store
         self.plugin = plugin
         self.work_dir = Path(work_dir)
@@ -113,7 +116,7 @@ class PoolBuilder:
         for spec in seeds:
             # Only recipes that can apply to this seed are candidates.
             for k in range(variants_per_seed):
-                rng = random.Random(int(stable_hash([self.rng_seed, round_id, spec.seed_id, k]), 16))
+                rng = random.Random(int(stable_hash([self.secret, self.rng_seed, round_id, spec.seed_id, k]), 16))
                 candidates = [r for r in usable
                               if all(self.transforms[n].applies_to(spec) for n in r.chain)]
                 if not candidates:
@@ -138,8 +141,8 @@ class PoolBuilder:
 
 def build_pool(store: Store, plugin: EvalPlugin, work_dir: Path, recipes: list[Recipe],
                variants_per_seed: int, *, probe_recipes: list[Recipe] | None = None, probes_per_seed: int = 1,
-               rng_seed: int = 0, round_id: int = 0, verify: bool = True) -> BuildReport:
-    b = PoolBuilder(store, plugin, work_dir, rng_seed=rng_seed, verify=verify)
+               rng_seed: int = 0, round_id: int = 0, verify: bool = True, secret: str = "") -> BuildReport:
+    b = PoolBuilder(store, plugin, work_dir, rng_seed=rng_seed, verify=verify, secret=secret)
     rep = b.ensure_seeds()
     b.generate(recipes, variants_per_seed, report=rep, round_id=round_id)
     if probe_recipes:

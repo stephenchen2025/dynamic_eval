@@ -32,6 +32,7 @@ class Config:
     probes_per_seed: int
     pool_seed: int
     verify: bool
+    secret_env: str
     campaign: CampaignConfig
     calibration: dict[str, Any]
 
@@ -85,6 +86,7 @@ def load_config(path: str | Path) -> Config:
         probes_per_seed=int(pool.get("probes_per_seed", 1)),
         pool_seed=int(pool.get("seed", 0)),
         verify=bool(pool.get("verify", True)),
+        secret_env=str(pool.get("secret_env", "DYNEVAL_POOL_SECRET")),
         campaign=cfg,
         calibration=dict(d.get("calibration") or {}),
     )

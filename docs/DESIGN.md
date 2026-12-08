@@ -82,6 +82,19 @@ Robustness ratios are min(acc_perturbed / acc_canonical, 1) per transform catego
 
 **Trace auditors.** `evaluate_attribution` compares step-attribution accuracy against the best positional rule, chosen on a held-out half. `evaluate_detection` compares AUROC against transcript length and step count. Both report lift with paired bootstrap CIs and a permutation p-value. Auditor outputs are stored as rankings for review and are never used as rewards.
 
+## Refresh
+
+Refresh is model-free. `pool refresh` retires generated variants whose exposure count reached `max_exposures`; canonical items are kept, since they are the public originals and the paired baseline. It then builds round N+1. Each variant's RNG is seeded from (secret salt, pool seed, round, seed id, variant index), so rounds are reproducible for whoever holds the salt and differ across rounds.
+
+Two transforms create new *content*, as opposed to new surface:
+
+- `resample_params` draws new constants for a parameterised family and regenerates the prompt, reference and cases. It must come first in a chain.
+- `fresh_tests` regenerates visible and hidden inputs and computes expected values with the reference.
+
+The others vary surface (renames, combinatorial distractors, formatting) or construct (edge cases, faults, drift, impossible, capped).
+
+Two checks keep generated tasks honest. Each family's prompt is cross-checked against an independent implementation (`tests/test_refresh.py`), because the oracle gate cannot detect a prompt that misdescribes its reference. And each refresh transform's difficulty shift is estimated, so harder constants are not read as contamination.
+
 ## Extension points
 
 - **New eval:** subclass `EvalPlugin` (see `examples/plugin_template.py`).

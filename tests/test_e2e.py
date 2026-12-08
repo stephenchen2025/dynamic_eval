@@ -80,7 +80,7 @@ def test_calibrated_cat_recovers_known_abilities(demo):
     store, plugins = Store(cfg.store_path), cfg.make_plugins()
     rng = np.random.default_rng(7)
     truth, est, se = [], [], []
-    for i in range(24):
+    for i in range(60):
         th = float(rng.uniform(-1.5, 1.5))
         ag = AgentSpec(agent_id=f"known-{i}", factory="dyneval.plugins.pyfunc:sim_agent", kwargs={"theta": th})
         cc = CampaignConfig(name="known", seed=i, cat=CATConfig(min_items=20, max_items=20, target_se=0.0),
