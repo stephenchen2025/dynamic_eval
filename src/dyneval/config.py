@@ -45,6 +45,8 @@ class Config:
 
 
 def _resolve(root: Path, v: Any) -> Any:
+    if isinstance(v, dict):  # nested option tables, e.g. generator_options
+        return {k: _resolve(root, x) for k, x in v.items()}
     if isinstance(v, str) and (v.startswith("./") or v.startswith("../")):
         return str((root / v).resolve())
     return v

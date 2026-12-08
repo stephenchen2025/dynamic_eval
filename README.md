@@ -27,7 +27,7 @@ static eval ──plugin──▶  seeds ──transforms──▶ variants ─�
 ```bash
 pip install -e ".[dev]"
 dyneval demo --dir runs/demo     # ~10 s: pool → 30-agent calibration sweep → calibrate → three audits
-pytest -q                        # 82 tests, ~30 s
+pytest -q                        # 98 tests, ~30 s
 dyneval rsi demo --dir runs/rsi  # ~1 s: self-improving harness loop on simulated PostTrainBench
 ```
 
@@ -62,6 +62,15 @@ Reports land in `runs/demo/reports/*.md`. The demo stops CAT at SE ≤ 0.45, whi
 - Each variant is run with `harbor run -p … -a … -m … -o … --job-name …`.
 - The plugin reads `result.json` / `verifier/reward.*` and the ATIF `trajectory.json` from each trial.
 - Every variant is gated with Harbor's own `oracle` and `nop` agents.
+
+**FrontierSWE v2.** The `frontierswe` plugin extends `harbor` with:
+
+- the pinned revision (`da83f84`) and each task's config
+- harness env (`TASK_BUDGET_SECS`, `PX_TASK_NETWORK_MODE`, oracle-only `HARBOR_ORACLE_FLAG`)
+- three task generators that create new hidden test content (libexpat held-out workloads, a snooker clip resplit, a qubit-routing verifier seed)
+- a gate that handles tasks without a meaningful oracle
+
+It ships with `dry_run = true`, so `dyneval fswe plan -c examples/frontierswe.toml` shows what would be generated, rebuilt and run without launching anything. See [`docs/FRONTIERSWE.md`](docs/FRONTIERSWE.md).
 
 **Your own harness.** Copy [`examples/plugin_template.py`](examples/plugin_template.py) and implement `load_seeds`, `execute` and `oracle_agent`. Then reference the plugin as `name = "my_pkg.module:MyPlugin"`, or register it under the `dyneval.plugins` entry-point group. All other layers come with the framework.
 

@@ -25,6 +25,7 @@ dyneval = "dyneval.cli:main"
 pyfunc = "dyneval.plugins.pyfunc:PyFuncPlugin"
 harbor = "dyneval.plugins.harbor:HarborPlugin"
 posttrain = "dyneval.plugins.posttrain:PostTrainPlugin"
+frontierswe = "dyneval.plugins.frontierswe:FrontierSWEPlugin"
 
 [tool.setuptools.packages.find]
 where = ["src"]

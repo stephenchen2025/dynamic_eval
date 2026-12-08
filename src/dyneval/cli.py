@@ -10,6 +10,8 @@
     dyneval report       -c CONFIG [--campaign ID] [--json]
     dyneval shadow       -c CONFIG --agent NAME --cases PATH
     dyneval demo         [--dir DIR]              end-to-end demo on the pyfunc plugin with simulated agents
+    dyneval fswe plan    -c CONFIG [--round N]    FrontierSWE: what a pool build would generate, build and run
+                                                  (static checks only; launches nothing)
 """
 from __future__ import annotations
 
@@ -222,6 +224,52 @@ model = "auto"
 """
 
 
+def plan_harbor_round(cfg: Config, plugin_name: str, round_id: int = 0) -> dict:
+    """Run pool generation for one Harbor-family plugin in an in-memory store with the
+    plugin in dry-run mode: generators and static checks run, containers do not."""
+    import os
+    from .store import Store as _Store
+    plugin = cfg.make_plugins().get(plugin_name)
+    if plugin is None:
+        raise SystemExit(f"no {plugin_name!r} plugin in {cfg.root}")
+    plugin.dry_run = True
+    store = _Store(":memory:")
+    rep = build_pool(store, plugin, cfg.work_dir / "plan", cfg.recipes, cfg.variants_per_seed,
+                     probe_recipes=cfg.probe_recipes, probes_per_seed=cfg.probes_per_seed,
+                     rng_seed=cfg.pool_seed, round_id=round_id, verify=True,
+                     secret=os.environ.get(cfg.secret_env, ""))
+    items = []
+    for r in store.db.execute("SELECT data_json, verify_json FROM instances ORDER BY rowid"):
+        v = json.loads(r["verify_json"] or "{}")
+        inst = json.loads(r["data_json"])
+        ok = v.get("reason", "").startswith("dry-run")
+        items.append({"instance_id": inst["instance_id"], "task": inst["spec"]["task_id"],
+                      "transforms": [t["name"] for t in inst.get("lineage", [])],
+                      "static_ok": ok, "reason": None if ok else v.get("reason"),
+                      **({"plan": v["checks"]["planned"]} if ok else {})})
+    hours = sum(i["plan"]["gate_upper_bound_hours"] for i in items if i["static_ok"])
+    return {"round": round_id, "commit": getattr(plugin, "commit", lambda: None)(), "report": rep.to_dict(),
+            "items": items, "gate_upper_bound_hours": round(hours, 1),
+            "rebuilds": sum(1 for i in items if i["static_ok"] and i["plan"]["rebuild"])}
+
+
+def cmd_fswe_plan(args) -> int:
+    cfg = load_config(args.config)
+    out = plan_harbor_round(cfg, args.plugin, args.round)
+    if args.out:
+        Path(args.out).write_text(json.dumps(out, indent=1))
+    print(f"FrontierSWE plan, round {out['round']} (commit {str(out['commit'])[:12]}): "
+          f"{len(out['items'])} instances, {sum(i['static_ok'] for i in out['items'])} pass static checks, "
+          f"{out['rebuilds']} need an image rebuild, gate upper bound {out['gate_upper_bound_hours']} sandbox-hours")
+    for i in out["items"]:
+        tr = "+".join(i["transforms"]) or "canonical"
+        tail = (f"rebuild={i['plan']['rebuild']} <= {i['plan']['gate_upper_bound_hours']}h"
+                if i["static_ok"] else f"BLOCKED: {i['reason']}")
+        print(f"  {i['task']:36s} {tr:40s} {tail}")
+    print("nothing was launched. Set dry_run = false in the plugin options to run the container gate.")
+    return 0
+
+
 def cmd_demo(args) -> int:
     import numpy as np
     d = Path(args.dir).resolve()
@@ -361,6 +409,11 @@ def main(argv: list[str] | None = None) -> int:
         if nm == "demo":
             x.add_argument("--components", default="recipes,playbook,tools,budget_policy")
         x.set_defaults(fn=fn)
+    fs = sub.add_parser("fswe", help="FrontierSWE v2 helpers (no execution)")
+    fsub = fs.add_subparsers(dest="fswe_cmd", required=True)
+    fp = fsub.add_parser("plan"); fp.add_argument("-c", "--config", required=True)
+    fp.add_argument("--round", type=int, default=0); fp.add_argument("--out")
+    fp.add_argument("--plugin", default="frontierswe"); fp.set_defaults(fn=cmd_fswe_plan)
     args = ap.parse_args(argv)
     return int(args.fn(args) or 0)
 

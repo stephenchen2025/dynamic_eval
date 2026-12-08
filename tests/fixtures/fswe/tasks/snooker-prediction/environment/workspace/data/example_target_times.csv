@@ -1,0 +1,7 @@
+clip_id,video_path,observe_start_s,observe_end_s,target_time_s
+clip_002,data/videos/clip_002_observe_0_3.mp4,0.0,3.0,3.5
+clip_002,data/videos/clip_002_observe_0_3.mp4,0.0,3.0,4.0
+clip_004,data/videos/clip_004_observe_0_3.mp4,0.0,3.0,3.5
+clip_004,data/videos/clip_004_observe_0_3.mp4,0.0,3.0,4.0
+clip_006,data/videos/clip_006_observe_0_3.mp4,0.0,3.0,3.5
+clip_006,data/videos/clip_006_observe_0_3.mp4,0.0,3.0,4.0

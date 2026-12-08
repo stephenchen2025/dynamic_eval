@@ -39,15 +39,19 @@ from pathlib import Path
 from typing import Any
 
 from ..perturb.base import Transform
-from ..plugin import EvalPlugin, register_plugin
+from ..plugin import EvalPlugin, load_object, register_plugin
 from ..types import (AgentSpec, Invariance, Provenance, RunResult, Status, TaskInstance, TaskSpec, Trajectory,
                      stable_hash)
+from .harbor_gen import GeneratedEdits, HarborGenerator, HarborGeneratorTransform
 
 _DIFFICULTY_WORDS = {"trivial": -2.0, "easy": -1.0, "medium": 0.0, "hard": 1.0, "very hard": 2.0, "expert": 2.0}
 
 
 class _HarborTransform(Transform):
-    plugins = ("harbor",)
+    plugins = None   # any Harbor-family plugin: decided by the payload shape, not the plugin name
+
+    def applies_to(self, spec):
+        return "path" in spec.payload and "toml" in spec.payload
 
     def _p(self, spec: TaskSpec) -> dict:
         return json.loads(json.dumps(spec.payload))
@@ -96,6 +100,9 @@ class HarborEnvDrift(_HarborTransform):
         p["dockerfile_append"] = p.get("dockerfile_append", []) + list(e.get("dockerfile_append", []))
         p["solution_append"] = p.get("solution_append", []) + list(e.get("solution_append", []))
         p["drift"] = {"name": e.get("name"), "signal": e.get("signal", ""), "adapted_marker": e.get("adapted_marker", "")}
+        if _pinned_images(p.get("toml") or {}):
+            # Appended Dockerfile layers do nothing while task.toml pins a prebuilt image.
+            p["rebuild"] = True
         return spec.replace(payload=p), {"entry": e.get("name")}
 
 
@@ -197,6 +204,11 @@ class HarborPlugin(EvalPlugin):
         self.drift_library = list(options.get("drift_library", []))
         self.env = {k: str(v) for k, v in (options.get("env") or {}).items()}
         self.only = set(options.get("tasks", []) or [])
+        # Rebuilt variants: either leave images unpinned so Harbor builds environment/Dockerfile,
+        # or pin them to "<image_registry>/<task>:dyn-<instance>" that you build and push yourself.
+        self.image_registry = options.get("image_registry")
+        self._extra_generators = [load_object(g)() if isinstance(g, str) else g
+                                  for g in options.get("generators", []) or []]
 
     def grader_version(self) -> str:
         return f"harbor-tests:{stable_hash(sorted(p.name for p in self.dataset.iterdir()) if self.dataset.exists() else [])}"
@@ -226,11 +238,72 @@ class HarborPlugin(EvalPlugin):
         self._seeds = out
         return out
 
+    def generators(self) -> list[HarborGenerator]:
+        """Task generators (new task content). Subclasses add benchmark-specific ones."""
+        return list(self._extra_generators)
+
+    def _generator_map(self) -> dict[str, HarborGenerator]:
+        if getattr(self, "_gens", None) is None:
+            self._gens = {g.name: g for g in self.generators()}
+        return self._gens
+
     def transforms(self) -> list[Transform]:
         ts: list[Transform] = [HarborTimeoutScale()]
         if self.drift_library:
             ts.append(HarborEnvDrift(self.drift_library))
+        ts += [HarborGeneratorTransform(g, (self.name,)) for g in self._generator_map().values()]
         return ts
+
+    def render_generated(self, instance: TaskInstance) -> GeneratedEdits:
+        """Merge the edits of every generator in the instance's payload, in order."""
+        p = instance.spec.payload
+        out = GeneratedEdits(rebuild=bool(p.get("rebuild")))
+        gens = self._generator_map()
+        for g in p.get("generated", []) or []:
+            gen = gens.get(g["generator"])
+            if gen is None:
+                raise KeyError(f"instance uses unknown generator {g['generator']!r}")
+            e = gen.render(Path(p["path"]), g["params"])
+            out.files.update(e.files)
+            out.agent_env.update(e.agent_env)
+            out.verifier_env.update(e.verifier_env)
+            out.rebuild = out.rebuild or e.rebuild
+        return out
+
+    def static_check(self, instance: TaskInstance) -> list[str]:
+        """Container-free half of the validity gate: generator checks on the materialised
+        task plus a parse of the rewritten task.toml."""
+        problems: list[str] = []
+        try:
+            d = self.materialize(instance)
+        except Exception as e:  # a generator that cannot render is invalid, not a crash
+            return [f"materialise failed: {e!r}"]
+        try:
+            tomllib.loads((d / "task.toml").read_text())
+        except tomllib.TOMLDecodeError as e:
+            problems.append(f"task.toml no longer parses: {e}")
+        gens = self._generator_map()
+        for g in instance.spec.payload.get("generated", []) or []:
+            problems += [f"{g['generator']}: {m}" for m in gens[g["generator"]].check(d, g["params"])]
+        return problems
+
+    def image_tag(self, instance: TaskInstance) -> str | None:
+        if not self.image_registry:
+            return None
+        return f"{self.image_registry.rstrip('/')}/{instance.spec.task_id}:dyn-{instance.instance_id[:12]}"
+
+    def task_toml_edits(self, instance: TaskInstance, edits: GeneratedEdits) -> dict[str, dict[str, str | None]]:
+        """Section -> {key: value or None (delete)} applied to the materialised task.toml."""
+        out: dict[str, dict[str, str | None]] = {}
+        if edits.agent_env:
+            out["environment.env"] = dict(edits.agent_env)
+        if edits.verifier_env:
+            out["verifier.env"] = dict(edits.verifier_env)
+        if edits.rebuild:
+            tag = self.image_tag(instance)
+            for sec in _pinned_images(instance.spec.payload.get("toml") or {}):
+                out.setdefault(sec, {})["docker_image"] = tag
+        return out
 
     # ---- materialisation -------------------------------------------------------------
     def materialize(self, instance: TaskInstance, *, solution_mode: str = "current") -> Path:
@@ -253,6 +326,20 @@ class HarborPlugin(EvalPlugin):
         if scale != 1.0:
             tp = tmp / "task.toml"
             tp.write_text(_scale_agent_timeout(tp.read_text(), scale))
+        edits = self.render_generated(instance)
+        for rel, text in edits.files.items():
+            f = (tmp / rel).resolve()
+            if not f.is_relative_to(tmp.resolve()):
+                raise ValueError(f"generator edit escapes the task directory: {rel}")
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        toml_edits = self.task_toml_edits(instance, edits)
+        if toml_edits:
+            tp = tmp / "task.toml"
+            text = tp.read_text()
+            for sec, kv in toml_edits.items():
+                text = _toml_set(text, sec, kv)
+            tp.write_text(text)
         tmp.rename(dst)
         return dst
 
@@ -273,6 +360,21 @@ class HarborPlugin(EvalPlugin):
         ins.extra["harbor_bin"] = self.harbor_bin
         return ins
 
+    def harbor_command(self, task_dir: Path, agent: AgentSpec, jobs: Path, job: str) -> list[str]:
+        cmd = [self.harbor_bin, "run", "-p", str(task_dir), "-a", agent.harbor_agent or "oracle",
+               "-o", str(jobs), "--job-name", job]
+        if agent.model:
+            cmd += ["-m", agent.model]
+        if agent.harbor_import_path:
+            cmd += ["--agent-import-path", agent.harbor_import_path]
+        return cmd + self.extra_args + list(agent.kwargs.get("harbor_args", []))
+
+    def run_env(self, agent: AgentSpec) -> dict[str, str]:
+        env = os.environ.copy() | self.env
+        if agent.shadow:
+            env["DYNEVAL_SHADOW"] = "1"   # your agent adapter must withhold write credentials when set
+        return env
+
     def execute(self, instance: TaskInstance, agent: AgentSpec, *, run_dir: Path, rng_seed: int = 0) -> RunResult:
         t0 = time.time()
         mode = agent.kwargs.get("_solution_mode", "current")
@@ -280,16 +382,8 @@ class HarborPlugin(EvalPlugin):
         jobs = self.work / "jobs"
         jobs.mkdir(parents=True, exist_ok=True)
         job = f"dyn-{instance.instance_id[:10]}-{stable_hash([agent.agent_id, rng_seed, time.time()], 8)}"
-        cmd = [self.harbor_bin, "run", "-p", str(task_dir), "-a", agent.harbor_agent or "oracle",
-               "-o", str(jobs), "--job-name", job]
-        if agent.model:
-            cmd += ["-m", agent.model]
-        if agent.harbor_import_path:
-            cmd += ["--agent-import-path", agent.harbor_import_path]
-        cmd += self.extra_args + list(agent.kwargs.get("harbor_args", []))
-        env = os.environ.copy() | self.env
-        if agent.shadow:
-            env["DYNEVAL_SHADOW"] = "1"   # your agent adapter must withhold write credentials when set
+        cmd = self.harbor_command(task_dir, agent, jobs, job)
+        env = self.run_env(agent)
         details: dict[str, Any] = {"cmd": cmd, "task_dir": str(task_dir)}
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout, env=env)
@@ -351,3 +445,51 @@ def _scale_agent_timeout(text: str, scale: float) -> str:
             if m2:
                 lines[i] = f"{m2.group(1)}{float(m2.group(2)) * scale:g}{m2.group(3)}"
     return "\n".join(lines) + "\n"
+
+
+def _pinned_images(toml: dict) -> list[str]:
+    """task.toml sections that pin a prebuilt image (Harbor then ignores environment/Dockerfile)."""
+    out = []
+    if (toml.get("environment") or {}).get("docker_image"):
+        out.append("environment")
+    if ((toml.get("verifier") or {}).get("environment") or {}).get("docker_image"):
+        out.append("verifier.environment")
+    return out
+
+
+def _toml_value(v: str) -> str:
+    return json.dumps(str(v))  # a JSON string is a valid TOML basic string
+
+
+def _toml_set(text: str, section: str, kv: dict[str, str | None]) -> str:
+    """Set (or, for ``None``, delete) simple keys in one table of a TOML document, keeping
+    comments and layout. Creates the table at the end if it is missing."""
+    lines = text.splitlines()
+    start = end = None
+    for i, line in enumerate(lines):
+        m = re.match(r"\s*\[([^\[\]]+)\]\s*(#.*)?$", line)
+        mm = re.match(r"\s*\[\[", line)
+        if (m or mm) and start is not None and end is None:
+            end = i
+        if m and m.group(1).strip() == section:
+            start = i
+    todo = dict(kv)
+    if start is None:
+        add = [f"{k} = {_toml_value(v)}" for k, v in todo.items() if v is not None]
+        if not add:
+            return text if text.endswith("\n") else text + "\n"
+        return "\n".join(lines + ["", f"[{section}]"] + add) + "\n"
+    end = len(lines) if end is None else end
+    body = []
+    for line in lines[start + 1:end]:
+        m = re.match(r"\s*([A-Za-z0-9_\-]+)\s*=", line)
+        if m and m.group(1) in todo:
+            v = todo.pop(m.group(1))
+            if v is not None:
+                body.append(f"{m.group(1)} = {_toml_value(v)}")
+            continue
+        body.append(line)
+    add = [f"{k} = {_toml_value(v)}" for k, v in todo.items() if v is not None]
+    # new keys go right after the header, before trailing comments/blank lines of the next table
+    new = lines[:start + 1] + add + body + lines[end:]
+    return "\n".join(new) + "\n"
