@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dyneval"
+version = "0.1.0"
+description = "Dynamic evaluation infra: plug in static evals, get fresh perturbed instances, adaptive (IRT/CAT) selection, trajectory decomposition and continuous auditing."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26",
+  "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+dyneval = "dyneval.cli:main"
+
+# Built-in plugins are registered through the same entry-point group that
+# third-party / internal plugins use, so there is exactly one discovery path.
+[project.entry-points."dyneval.plugins"]
+pyfunc = "dyneval.plugins.pyfunc:PyFuncPlugin"
+harbor = "dyneval.plugins.harbor:HarborPlugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
