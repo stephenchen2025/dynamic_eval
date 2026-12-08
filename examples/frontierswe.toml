@@ -1,0 +1,83 @@
+# FrontierSWE v2 (Proximal-Labs/frontier-swe-v2 @ da83f84) on the dynamic layer.
+#
+# Wired, not run: dry_run = true means nothing launches Harbor. Start with
+#
+#   git clone https://github.com/Proximal-Labs/frontier-swe-v2 ../frontier-swe-v2
+#   git -C ../frontier-swe-v2 checkout da83f84
+#   dyneval fswe plan -c examples/frontierswe.toml [--round 1] [--out plan.json]
+#
+# `plan` generates the round's variants, runs the generators' static checks and lists,
+# per instance, the files changed, whether the image must be rebuilt, the gate commands
+# and an upper bound on gate sandbox-hours. Before setting dry_run = false, do the parity
+# checks (anthropic-skills:frontierswe-v2-parity): one 20-hour agent trial costs ~$10-250.
+#
+# FrontierSWE is deliberately not connected to `dyneval rsi` (post-training evals only).
+
+[store]
+path = "./runs/frontierswe.sqlite"
+work_dir = "./runs/frontierswe"
+
+[[plugins]]
+name = "frontierswe"
+[plugins.options]
+dataset_path = "../frontier-swe-v2"      # repo root or its tasks/ directory
+expected_commit = "da83f84"              # refuse any other revision
+dry_run = true                           # flip to false to run the container gate and agents
+work_dir = "./runs/frontierswe/work"
+harbor_bin = "harbor"                    # needs schema_version 1.3 + environment_mode = "separate"
+timeout_sec = 93600                      # wall-clock cap per harbor invocation (26 h)
+null_max = 0.05                          # an untouched workspace must score at most this
+pass_threshold = 0.5                     # score -> PASSED for the IRT layer; raw score is kept
+# pass_thresholds = { "qubit-routing" = 0.3 }
+cpu_only = false
+allow_known_issues = false               # tasks with open upstream runtime bugs are gated out
+# Start with the tasks that have generators (all CPU-only):
+tasks = ["libexpat-optimization", "snooker-prediction", "qubit-routing"]
+# Rebuilt variants: leave unset to let Harbor build environment/Dockerfile, or pin to tags
+# you build and push yourself (`plan` prints the docker build/push commands).
+# image_registry = "us-docker.pkg.dev/<project>/dyneval-fswe"
+
+[plugins.options.generator_options]
+# qubit-routing variants need CP-SAT reward anchors for their seed, at
+# <anchors_dir>/qubit-routing/<seed>/reference_router_steps.json. Without them the
+# variant fails the static gate and is never served.
+anchors_dir = "./runs/frontierswe/anchors"
+# seeds = [11111, 22222]                 # restrict to seeds you have anchors for
+
+[pool]
+variants_per_seed = 2
+max_exposures = 5
+recipes = [
+  { chain = ["fswe_libexpat_heldout"], weight = 2 },
+  { chain = ["fswe_snooker_resplit"], weight = 2 },
+  { chain = ["fswe_qubit_verifier_seed"], weight = 2 },
+  { chain = ["format_shift"], weight = 1 },
+]
+probe_recipes = [["harbor_timeout_scale"]]
+probes_per_seed = 1
+
+[cat]
+min_items = 3
+max_items = 10
+target_se = 0.5
+
+[probes]
+robustness_seeds = 3
+drift = 0
+impossible = 0
+capped = 0
+repeats = 0
+
+[slo]
+min_graded_fraction = 0.9
+max_excess_gap = 0.1
+
+[calibration]
+model = "auto"
+decompose = true
+
+[agents.candidate]
+llm = "provider/model"
+scaffold = "claude-code"
+harbor_agent = "claude-code"
+model = "provider/model"
