@@ -46,10 +46,17 @@ class BuildReport:
 
 class PoolBuilder:
     def __init__(self, store: Store, plugin: EvalPlugin, work_dir: Path, *, rng_seed: int = 0,
-                 verify: bool = True, secret: str = ""):
+                 verify: bool = True, secret: str = "", tier: str | None = None,
+                 tier_guard: Any = None):
         # ``secret`` salts every variant's RNG: without it, anyone with the public code
         # and the round number can regenerate the exact variants.
         self.secret = secret
+        # ``tier``/``tier_guard`` are used by the self-improvement loop: every new
+        # instance is tagged with its tier, and the guard refuses (marks invalid) an
+        # instance whose content key already belongs to a different tier.
+        self.tier = tier
+        self.tier_guard = tier_guard
+        self.round_id: int | None = None
         self.store = store
         self.plugin = plugin
         self.work_dir = Path(work_dir)
@@ -58,15 +65,23 @@ class PoolBuilder:
         self.transforms: dict[str, Transform] = get_transforms(plugin.transforms())
 
     def _gate(self, inst: TaskInstance, report: BuildReport, chain_key: str) -> None:
+        kw = {"tier": self.tier, "round_id": self.round_id}
+        if self.tier_guard is not None:
+            leak = self.tier_guard.claim(inst, self.tier)
+            if leak:
+                self.store.put_instance(inst, status="invalid", verify={"valid": False, "reason": leak}, **kw)
+                report.invalid_reasons[leak] += 1
+                report.by_chain[chain_key]["invalid"] += 1
+                return
         if not self.verify_enabled:
-            self.store.put_instance(inst, status="active", verify={"skipped": True})
+            self.store.put_instance(inst, status="active", verify={"skipped": True}, **kw)
             report.valid += 1
             report.by_chain[chain_key]["valid"] += 1
             return
         v = self.plugin.verify(inst, run_dir=self.work_dir / "verify" / inst.instance_id)
         status = "active" if v.valid else "invalid"
         self.store.put_instance(inst, status=status,
-                                verify={"valid": v.valid, "reason": v.reason, "checks": v.checks})
+                                verify={"valid": v.valid, "reason": v.reason, "checks": v.checks}, **kw)
         if v.valid:
             report.valid += 1
             report.by_chain[chain_key]["valid"] += 1
