@@ -82,7 +82,8 @@ def robustness_ratios(rows: list[dict]) -> dict[str, dict]:
             continue
         if r["invariance"] == "canonical":
             canon[r["seed_id"]].append(r["reward"])
-        else:
+        elif r["invariance"] in ("invariant", "shifting"):
+            # drift and integrity probes measure other constructs; see their own summaries
             for c in r.get("categories", []):
                 pert[c][r["seed_id"]].append(r["reward"])
     out = {}

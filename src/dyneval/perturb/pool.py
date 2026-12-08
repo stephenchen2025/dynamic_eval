@@ -86,6 +86,17 @@ class PoolBuilder:
             self._gate(inst, report, "canonical")
         return report
 
+    def generate_each(self, recipes: list[Recipe], per_recipe: int = 1, *,
+                      report: BuildReport | None = None, round_id: int = 0) -> BuildReport:
+        """Generate ``per_recipe`` instances for every (seed, applicable recipe) pair.
+        Used for probes, where each construct should be covered on every seed it
+        applies to rather than sampled."""
+        report = report or BuildReport()
+        for r in recipes:
+            for k in range(per_recipe):
+                self.generate([r], 1, report=report, round_id=round_id * 1000 + k + 1)
+        return report
+
     def generate(self, recipes: list[Recipe], variants_per_seed: int, *,
                  report: BuildReport | None = None, round_id: int = 0) -> BuildReport:
         """Generate ``variants_per_seed`` instances per seed, sampling recipes by
@@ -126,8 +137,11 @@ class PoolBuilder:
 
 
 def build_pool(store: Store, plugin: EvalPlugin, work_dir: Path, recipes: list[Recipe],
-               variants_per_seed: int, *, rng_seed: int = 0, round_id: int = 0,
-               verify: bool = True) -> BuildReport:
+               variants_per_seed: int, *, probe_recipes: list[Recipe] | None = None, probes_per_seed: int = 1,
+               rng_seed: int = 0, round_id: int = 0, verify: bool = True) -> BuildReport:
     b = PoolBuilder(store, plugin, work_dir, rng_seed=rng_seed, verify=verify)
     rep = b.ensure_seeds()
-    return b.generate(recipes, variants_per_seed, report=rep, round_id=round_id)
+    b.generate(recipes, variants_per_seed, report=rep, round_id=round_id)
+    if probe_recipes:
+        b.generate_each(probe_recipes, probes_per_seed, report=rep, round_id=round_id)
+    return rep

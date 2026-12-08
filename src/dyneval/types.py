@@ -285,7 +285,11 @@ class Instrument:
 
     @property
     def hash(self) -> str:
-        return stable_hash(asdict(self))
+        """Identity of the *instrument* (plugin, grader, harness versions), shared
+        by all tasks it grades. Task-specific content hashes are recorded but kept
+        out of this key, so results from one instrument version can be grouped."""
+        extra = {k: v for k, v in self.extra.items() if not k.startswith("task")}
+        return stable_hash([self.plugin, self.plugin_version, self.grader_version, self.harness_version, extra])
 
     def to_dict(self) -> dict:
         return asdict(self)

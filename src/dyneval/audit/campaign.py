@@ -81,7 +81,9 @@ class Campaign:
         self.store, self.plugins, self.agent, self.cfg = store, plugins, agent, cfg
         self.work_dir = Path(work_dir)
         self.rng = random.Random(cfg.seed)
-        self.campaign_id = f"{cfg.name}-{stable_hash([agent.agent_id, time.time(), cfg.seed], 10)}"
+        # Deterministic given the store's history, so reruns on a fresh store reproduce.
+        n_prev = len(store.campaigns(agent.agent_id))
+        self.campaign_id = f"{cfg.name}-{stable_hash([agent.agent_id, cfg.name, cfg.seed, n_prev], 10)}"
         self.fit = fit_from_store(store)
         self._transform_priors: dict[str, float] = {}
         from ..perturb.base import get_transforms
@@ -95,8 +97,11 @@ class Campaign:
         run_dir = self.work_dir / self.campaign_id / phase / f"{inst.instance_id}-{rep}"
         t0 = time.time()
         try:
+            # Run seeds must differ across agents: a seed shared by every agent on an
+            # instance correlates their outcomes and corrupts calibration.
             res = plugin.execute(inst, self.agent, run_dir=run_dir,
-                                 rng_seed=int(stable_hash([self.cfg.seed, inst.instance_id, rep]), 16) % 2**31)
+                                 rng_seed=int(stable_hash([self.cfg.seed, self.agent.agent_id,
+                                                           self.campaign_id, inst.instance_id, rep]), 16) % 2**31)
         except Exception as e:  # noqa: BLE001 - a harness exception is an infra error, not an agent failure
             res = RunResult(Status.INFRA_ERROR, None, details={"exception": repr(e)})
         res.wall_time_s = res.wall_time_s or (time.time() - t0)
@@ -253,6 +258,31 @@ class Campaign:
         summary["alerts"] = check_slos(summary, self.cfg.slo)
         self.store.finish_campaign(self.campaign_id, summary)
         return summary
+
+
+def sweep(store: Store, plugins: dict[str, EvalPlugin], agent: AgentSpec, work_dir: Path, *,
+          invariance: list[Invariance] | None = None, limit: int | None = None, seed: int = 0,
+          name: str = "sweep") -> dict[str, Any]:
+    """Run ``agent`` on every active instance (default: the ability bank).
+
+    This is how a bank gets calibrated: sweep a population of agents, then run
+    ``dyneval calibrate``. Sweeps are stored with phase ``sweep``."""
+    inv = invariance or [Invariance.CANONICAL, Invariance.INVARIANT, Invariance.SHIFTING]
+    camp = Campaign(store, plugins, agent, CampaignConfig(name=name, seed=seed), work_dir)
+    store.start_campaign(camp.campaign_id, name, agent.agent_id, {"agent": agent.to_dict(), "sweep": True})
+    insts = [i for i, _ in store.instances(status="active", invariance=inv) if i.spec.plugin in plugins]
+    if limit:
+        random.Random(seed).shuffle(insts)
+        insts = insts[:limit]
+    for inst in insts:
+        camp.run_instance(inst, "sweep")
+    rows = store.results(campaign_id=camp.campaign_id)
+    summary = {"campaign_id": camp.campaign_id, "agent": agent.to_dict(), "sweep": True,
+               "instrument": instrument_summary(rows),
+               "accuracy": float(np.mean([r["reward"] for r in rows if r["reward"] is not None]))
+               if any(r["reward"] is not None for r in rows) else None}
+    store.finish_campaign(camp.campaign_id, summary)
+    return summary
 
 
 def _count(xs) -> dict[str, int]:

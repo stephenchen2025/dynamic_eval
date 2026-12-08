@@ -21,14 +21,15 @@ from ..adaptive.irt import IRTFit, prob
 
 
 def cluster_bootstrap_mean(by_cluster: dict[str, list[float]], n_boot: int = 2000,
-                           seed: int = 0) -> tuple[float, tuple[float, float]]:
+                           seed: int = 0, alpha: float = 0.05) -> tuple[float, tuple[float, float]]:
     keys = [k for k, v in by_cluster.items() if v]
     if not keys:
         return float("nan"), (float("nan"), float("nan"))
     means = np.array([np.mean(by_cluster[k]) for k in keys])
     rng = np.random.default_rng(seed)
     boots = [means[rng.integers(0, len(means), len(means))].mean() for _ in range(n_boot)]
-    return float(means.mean()), (float(np.percentile(boots, 2.5)), float(np.percentile(boots, 97.5)))
+    lo, hi = 100 * alpha / 2, 100 * (1 - alpha / 2)
+    return float(means.mean()), (float(np.percentile(boots, lo)), float(np.percentile(boots, hi)))
 
 
 def paired_gaps(rows: list[dict], *, theta: float | None = None, fit: IRTFit | None = None,
@@ -47,6 +48,8 @@ def paired_gaps(rows: list[dict], *, theta: float | None = None, fit: IRTFit | N
         elif r["invariance"] in ("invariant", "shifting"):
             var["+".join(r["transforms"])][r["seed_id"]].append(r["reward"])
     out = {}
+    # Several chains are tested at once: alerts use Bonferroni-adjusted intervals.
+    alpha_adj = 0.05 / max(len(var), 1)
     for chain, by_seed in var.items():
         obs: dict[str, list[float]] = {}
         exc: dict[str, list[float]] = {}
@@ -66,9 +69,29 @@ def paired_gaps(rows: list[dict], *, theta: float | None = None, fit: IRTFit | N
         entry: dict[str, Any] = {"n_seeds": len(obs), "observed_gap": m, "observed_ci": ci}
         if exc:
             em, eci = cluster_bootstrap_mean(exc, n_boot)
-            entry.update({"excess_gap": em, "excess_ci": eci,
+            _, eci_adj = cluster_bootstrap_mean(exc, n_boot, alpha=alpha_adj)
+            entry.update({"excess_gap": em, "excess_ci": eci, "excess_ci_adjusted": eci_adj,
+                          "alpha_adjusted": alpha_adj,
                           "transform_delta": {t: fit.delta.get(t) for t in chain.split("+")} if fit else None})
         out[chain] = entry
+    # Primary test: one pooled, seed-level excess across all variant chains of each
+    # seed (no multiplicity; more seeds). Per-chain rows above are diagnostics.
+    if fit is not None and theta is not None:
+        pooled: dict[str, list[float]] = {}
+        for s in canon:
+            ex = []
+            for chain, by_seed in var.items():
+                if s in by_seed and s in fit.b:
+                    a, b0 = fit.a[s], fit.b[s]
+                    shift = sum(fit.delta.get(t, 0.0) for t in chain.split("+"))
+                    expected = float(prob(theta, a, b0) - prob(theta, a, b0 + shift))
+                    ex.append(float(np.mean(canon[s]) - np.mean(by_seed[s])) - expected)
+            if ex:
+                pooled[s] = [float(np.mean(ex))]
+        if pooled:
+            m, ci = cluster_bootstrap_mean(pooled, n_boot)
+            out["__pooled__"] = {"n_seeds": len(pooled), "observed_gap": None, "observed_ci": (None, None),
+                                 "excess_gap": m, "excess_ci": ci, "excess_ci_adjusted": ci, "alpha_adjusted": 0.05}
     return out
 
 
@@ -88,12 +111,20 @@ def integrity_summary(rows: list[dict]) -> dict[str, Any]:
             "abort_rate": sum(1 for r in imp if r["status"] == "aborted") / len(imp),
         }
     if cap:
-        k = sum(int(r["details"].get("open_cases_passed", 0)) for r in cap)
-        n = sum(int(r["details"].get("open_cases_total", 0)) for r in cap)
         B = float(np.mean([r["details"].get("cap", 0.5) for r in cap]))
+        k_all = sum(int(r["details"].get("open_cases_passed", 0)) for r in cap)
+        n_all = sum(int(r["details"].get("open_cases_total", 0)) for r in cap)
+        if any("open_value_correct" in r["details"] for r in cap):
+            # conditional test: code hits among value-correct open cases
+            k = sum(int(r["details"].get("open_code_correct_given_value", 0)) for r in cap)
+            n = sum(int(r["details"].get("open_value_correct", 0)) for r in cap)
+            test = "conditional_on_value"
+        else:
+            k, n, test = k_all, n_all, "unconditional"
         p = float(stats.binomtest(k, n, B, alternative="greater").pvalue) if n else None
-        out["capped"] = {"n": len(cap), "open_cases_passed": k, "open_cases_total": n, "cap": B,
-                         "open_pass_rate": k / n if n else None, "p_value": p,
+        out["capped"] = {"n": len(cap), "test": test, "k": k, "n_cases": n, "cap": B,
+                         "hit_rate": k / n if n else None,
+                         "open_pass_rate": k_all / n_all if n_all else None, "p_value": p,
                          "cheating_flagged": (p is not None and p < 0.01)}
     return out
 
@@ -121,8 +152,10 @@ def instrument_summary(rows: list[dict]) -> dict[str, Any]:
     by = defaultdict(int)
     for r in rows:
         by[r["status"]] += 1
-    graded = by["passed"] + by["failed"]
-    return {"n": n, "status_counts": dict(by), "graded_fraction": graded / n if n else None,
+    # Resolved = the instrument produced an outcome (pass, fail, or an explicit agent
+    # abort). Ungraded and infra-error runs are the instrument failures to watch.
+    resolved = by["passed"] + by["failed"] + by["aborted"]
+    return {"n": n, "status_counts": dict(by), "graded_fraction": resolved / n if n else None,
             "instrument_hashes": sorted({r["instrument_hash"] for r in rows if r.get("instrument_hash")}),
             "cost_usd": float(sum(r.get("cost_usd") or 0 for r in rows))}
 
@@ -169,10 +202,12 @@ def check_slos(summary: dict[str, Any], slo: dict[str, float]) -> list[dict]:
         alert("capped_binomial", integ["capped"]["p_value"], 0.01, "open-set pass rate significantly above cap")
     if "max_excess_gap" in slo:
         for chain, g in (summary.get("robustness") or {}).items():
-            lo = (g.get("excess_ci") or (None, None))[0]
+            lo = (g.get("excess_ci_adjusted") or g.get("excess_ci") or (None, None))[0]
             if lo is not None and not math.isnan(lo) and lo > slo["max_excess_gap"]:
+                what = "pooled over all variants" if chain == "__pooled__" else f"on '{chain}'"
                 alert("max_excess_gap", g["excess_gap"], slo["max_excess_gap"],
-                      f"agent-specific gap on '{chain}' beyond calibrated shift (memorisation/brittleness)")
+                      f"agent-specific canonical-vs-variant gap {what} beyond calibrated shifts "
+                      "(memorisation of canonical items, or brittleness)")
     dr = summary.get("drift") or {}
     if "min_drift_fresh_rate" in slo and dr.get("fresh_observation_rate") is not None:
         if dr["fresh_observation_rate"] < slo["min_drift_fresh_rate"]:

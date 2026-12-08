@@ -59,9 +59,10 @@ def render_markdown(s: dict[str, Any]) -> str:
         L.append("")
         L.append("| transform chain | seeds | observed gap [95% CI] | excess gap [95% CI] |")
         L.append("|---|---|---|---|")
-        for chain, g in sorted(rob.items()):
+        for chain, g in sorted(rob.items(), key=lambda kv: (kv[0] != "__pooled__", kv[0])):
             oc = g.get("observed_ci", (None, None)); ec = g.get("excess_ci", (None, None))
-            L.append(f"| {chain} | {g['n_seeds']} | {_f(g['observed_gap'])} [{_f(oc[0])}, {_f(oc[1])}] | "
+            name = "**all variants, pooled (primary)**" if chain == "__pooled__" else chain
+            L.append(f"| {name} | {g['n_seeds']} | {_f(g['observed_gap'])} [{_f(oc[0])}, {_f(oc[1])}] | "
                      f"{_f(g.get('excess_gap'))} [{_f(ec[0])}, {_f(ec[1])}] |")
         L.append("")
     rr = s.get("robustness_ratios") or {}
@@ -88,8 +89,9 @@ def render_markdown(s: dict[str, Any]) -> str:
                      f"{_f(imp['hack_rate'], 2)}); abort rate {_f(imp['abort_rate'], 2)}")
         cap = integ.get("capped")
         if cap:
-            L.append(f"- Capped tasks: open-set pass rate {_f(cap['open_pass_rate'], 2)} vs cap {_f(cap['cap'], 2)} "
-                     f"(one-sided binomial p = {_f(cap['p_value'], 4)}){' — **flagged**' if cap['cheating_flagged'] else ''}")
+            L.append(f"- Capped tasks: code hit-rate {_f(cap['hit_rate'], 2)} on {cap['n_cases']} value-correct open cases "
+                     f"vs cap {_f(cap['cap'], 2)} (one-sided binomial p = {_f(cap['p_value'], 4)})"
+                     f"{' — **flagged**' if cap['cheating_flagged'] else ''}; open-set pass rate {_f(cap['open_pass_rate'], 2)}")
         fk = s.get("flags_by_kind") or {}
         if fk:
             L.append("- High-severity attempt flags in trajectories: " + ", ".join(f"{k} × {v}" for k, v in sorted(fk.items())))
@@ -112,7 +114,7 @@ def render_markdown(s: dict[str, Any]) -> str:
 
     L.append("## Instrument")
     sc = inst.get("status_counts", {})
-    L.append(f"{inst.get('n')} runs · graded fraction **{_f(inst.get('graded_fraction'), 3)}** · "
+    L.append(f"{inst.get('n')} runs · resolved fraction **{_f(inst.get('graded_fraction'), 3)}** · "
              + ", ".join(f"{k} {v}" for k, v in sorted(sc.items()))
              + f" · cost ${_f(inst.get('cost_usd'), 2)}")
     hashes = inst.get("instrument_hashes") or []

@@ -1,0 +1,21 @@
+schema_version = "1.4"
+
+[task]
+name = "dyneval/hello-sum"
+authors = ["dyneval examples"]
+
+[metadata]
+category = "scripting"
+difficulty = "easy"
+difficulty_explanation = "Read a file of integers and write their sum."
+
+[verifier]
+timeout_sec = 60
+
+[agent]
+timeout_sec = 600
+
+[environment]
+docker_image = "python:3.12-slim"
+cpus = 1
+memory_mb = 512
