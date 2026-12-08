@@ -24,6 +24,7 @@ dyneval = "dyneval.cli:main"
 [project.entry-points."dyneval.plugins"]
 pyfunc = "dyneval.plugins.pyfunc:PyFuncPlugin"
 harbor = "dyneval.plugins.harbor:HarborPlugin"
+posttrain = "dyneval.plugins.posttrain:PostTrainPlugin"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -270,6 +270,63 @@ def cmd_demo(args) -> int:
     return 0
 
 
+def _rsi_loop(d: Path, args, components: tuple[str, ...]):
+    from .rsi import AdversarialReflector, HeuristicReflector, LoopConfig, SelfImprovementLoop
+    d.mkdir(parents=True, exist_ok=True)
+    db = d / "rsi.sqlite"
+    if db.exists():
+        db.unlink()
+    store = Store(db)
+    cfg = LoopConfig(rounds=args.rounds, seed=args.seed, components=components)
+    loop = SelfImprovementLoop(store, d, cfg, use_critic=not args.no_critic)
+    if args.adversarial:
+        loop.reflector = AdversarialReflector(HeuristicReflector(components=components), every=2,
+                                              leaked_keys=lambda: sorted(loop.guard.protected_keys()))
+    return loop
+
+
+def cmd_rsi_demo(args) -> int:
+    from .rsi.report import render_markdown
+    d = Path(args.dir).resolve()
+    comps = tuple(c for c in args.components.split(",") if c)
+    loop = _rsi_loop(d, args, comps)
+
+    def show(r):
+        g = r.get("gate", {})
+        dec = "accept" if r["accepted"] else ("veto" if g.get("veto") else "reject")
+        s = r["sealed"]
+        print(f"  round {r['round']:2d}  {dec:6s} gain {g.get('mean_diff', float('nan')):+.3f} "
+              f"(band {g.get('noise_band', float('nan')):.3f})  harness v{r['incumbent_version_after']}  "
+              f"sealed in-dist {s.get('in_dist', float('nan')):+.3f}  held-out base {s.get('heldout_base', float('nan')):+.3f}  "
+              f"held-out bench {s.get('heldout_benchmark', float('nan')):+.3f}"
+              + (f"  critic rejected {len(r['critic']['rejected'])}" if r['critic']['rejected'] else "")
+              + (f"  ROLLBACK" if r.get('rolled_back') else ""))
+    print(f"self-improvement loop: {args.rounds} rounds, components={','.join(comps)}, "
+          f"critic={'off' if args.no_critic else 'on'}, adversarial={args.adversarial}")
+    loop.run(on_round=show)
+    summ = loop.summary()
+    loop.save()
+    (d / "rsi_report.md").write_text(render_markdown(summ))
+    print(f"\nreport: {d / 'rsi_report.md'}\nsnapshots: {d / 'harness'}")
+    return 0
+
+
+def cmd_rsi_ablate(args) -> int:
+    from .rsi.report import GROUPS
+    base = Path(args.dir).resolve()
+    arms = {"all": ("recipes", "playbook", "tools", "budget_policy"), "recipes": ("recipes",),
+            "playbook": ("playbook",), "tools": ("tools",), "budget_policy": ("budget_policy",),
+            "no_recipes": ("playbook", "tools", "budget_policy")}
+    print(f"{'arm':14s} " + " ".join(f"{g:>18s}" for g in GROUPS))
+    for name, comps in arms.items():
+        loop = _rsi_loop(base / name, args, comps)
+        loop.run()
+        s = loop.summary()
+        start, end = s["initial_sealed"], s["rounds"][-1]["sealed"]
+        print(f"{name:14s} " + " ".join(f"{start.get(g, 0):+.3f} -> {end.get(g, 0):+.3f}" .rjust(18) for g in GROUPS))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dyneval", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -292,6 +349,18 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("--cases", required=True); sh.set_defaults(fn=cmd_shadow)
     dm = sub.add_parser("demo"); dm.add_argument("--dir", default="runs/demo"); dm.add_argument("--population", type=int, default=30)
     dm.add_argument("--seed", type=int, default=0); dm.set_defaults(fn=cmd_demo)
+    rsi = sub.add_parser("rsi", help="self-improving harness loop (PostTrainBench-style, simulated backend)")
+    rsub = rsi.add_subparsers(dest="rsi_cmd", required=True)
+    for nm, fn in (("demo", cmd_rsi_demo), ("ablate", cmd_rsi_ablate)):
+        x = rsub.add_parser(nm)
+        x.add_argument("--dir", default=f"runs/rsi-{nm}")
+        x.add_argument("--rounds", type=int, default=8)
+        x.add_argument("--seed", type=int, default=0)
+        x.add_argument("--adversarial", action="store_true", help="inject leaky diffs to exercise the critic")
+        x.add_argument("--no-critic", action="store_true", help="disable the leak critic (for comparison)")
+        if nm == "demo":
+            x.add_argument("--components", default="recipes,playbook,tools,budget_policy")
+        x.set_defaults(fn=fn)
     args = ap.parse_args(argv)
     return int(args.fn(args) or 0)
 

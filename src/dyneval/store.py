@@ -75,6 +75,31 @@ CREATE TABLE IF NOT EXISTS pool_rounds (
     report_json TEXT
 );
 
+-- Self-improvement loop (dyneval.rsi). ``tier_keys`` holds one row per task
+-- content key (e.g. a base/benchmark/test-split triple): a key registered in one
+-- tier can never be registered in another, so a sealed test split cannot be
+-- served for training or selection.
+CREATE TABLE IF NOT EXISTS tier_keys (
+    key TEXT PRIMARY KEY,
+    tier TEXT NOT NULL,
+    instance_id TEXT,
+    created_at REAL
+);
+CREATE TABLE IF NOT EXISTS harness_versions (
+    hash TEXT PRIMARY KEY,
+    parent TEXT,
+    round INTEGER,
+    status TEXT NOT NULL,              -- incumbent | candidate | accepted | rejected | rolled_back
+    frozen INTEGER NOT NULL DEFAULT 0,
+    state_json TEXT NOT NULL,
+    created_at REAL
+);
+CREATE TABLE IF NOT EXISTS rsi_rounds (
+    round INTEGER PRIMARY KEY,
+    created_at REAL,
+    record_json TEXT
+);
+
 CREATE TABLE IF NOT EXISTS fits (
     fit_id TEXT PRIMARY KEY,
     created_at REAL,
@@ -104,23 +129,92 @@ class Store:
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        self._migrate()
         self.db.commit()
+
+    def _migrate(self) -> None:
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(instances)")}
+        # ``tier`` is NULL for instances built outside the self-improvement loop.
+        if "tier" not in cols:
+            self.db.execute("ALTER TABLE instances ADD COLUMN tier TEXT")
+        if "round" not in cols:
+            self.db.execute("ALTER TABLE instances ADD COLUMN round INTEGER")
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_inst_tier ON instances(tier, status)")
 
     def close(self) -> None:
         self.db.close()
 
     # ---- instances -------------------------------------------------------------------
     def put_instance(self, inst: TaskInstance, status: str = "pending",
-                     verify: dict | None = None) -> None:
+                     verify: dict | None = None, *, tier: str | None = None,
+                     round_id: int | None = None) -> None:
         self.db.execute(
             "INSERT INTO instances(instance_id, plugin, seed_id, invariance, transforms, data_json,"
-            " status, verify_json, exposures, created_at) VALUES (?,?,?,?,?,?,?,?,0,?)"
+            " status, verify_json, exposures, created_at, tier, round) VALUES (?,?,?,?,?,?,?,?,0,?,?,?)"
             " ON CONFLICT(instance_id) DO UPDATE SET status=excluded.status,"
-            " verify_json=COALESCE(excluded.verify_json, instances.verify_json)",
+            " verify_json=COALESCE(excluded.verify_json, instances.verify_json),"
+            " tier=COALESCE(instances.tier, excluded.tier), round=COALESCE(instances.round, excluded.round)",
             (inst.instance_id, inst.spec.plugin, inst.seed_id, inst.invariance.value,
              json.dumps(inst.transform_names), json.dumps(inst.to_dict()), status,
-             json.dumps(verify) if verify is not None else None, inst.created_at))
+             json.dumps(verify) if verify is not None else None, inst.created_at, tier, round_id))
         self.db.commit()
+
+    def instance_tier(self, instance_id: str) -> str | None:
+        r = self.db.execute("SELECT tier FROM instances WHERE instance_id=?", (instance_id,)).fetchone()
+        return r["tier"] if r else None
+
+    def set_instance_tier(self, instance_id: str, tier: str) -> None:
+        self.db.execute("UPDATE instances SET tier=? WHERE instance_id=?", (tier, instance_id))
+        self.db.commit()
+
+    # ---- tier keys (dyneval.rsi.tiers enforces the rules) ---------------------------
+    def tier_of_key(self, key: str) -> str | None:
+        r = self.db.execute("SELECT tier FROM tier_keys WHERE key=?", (key,)).fetchone()
+        return r["tier"] if r else None
+
+    def put_tier_key(self, key: str, tier: str, instance_id: str | None) -> None:
+        self.db.execute("INSERT INTO tier_keys(key, tier, instance_id, created_at) VALUES (?,?,?,?)",
+                        (key, tier, instance_id, time.time()))
+        self.db.commit()
+
+    def tier_keys(self, tiers: Iterable[str] | None = None) -> dict[str, str]:
+        q, args = "SELECT key, tier FROM tier_keys", []
+        if tiers is not None:
+            t = list(tiers)
+            q += f" WHERE tier IN ({','.join('?' * len(t))})"; args = t
+        return {r["key"]: r["tier"] for r in self.db.execute(q, args)}
+
+    # ---- harness versions and loop rounds ---------------------------------------------
+    def put_harness(self, hash_: str, parent: str | None, round_id: int, status: str,
+                    state: dict, frozen: bool = False) -> None:
+        self.db.execute(
+            "INSERT INTO harness_versions(hash, parent, round, status, frozen, state_json, created_at)"
+            " VALUES (?,?,?,?,?,?,?) ON CONFLICT(hash) DO UPDATE SET status=excluded.status,"
+            " frozen=MAX(harness_versions.frozen, excluded.frozen)",
+            (hash_, parent, round_id, status, int(frozen), json.dumps(state, sort_keys=True), time.time()))
+        self.db.commit()
+
+    def harness(self, hash_: str) -> dict | None:
+        r = self.db.execute("SELECT * FROM harness_versions WHERE hash=?", (hash_,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
+        d["state"] = json.loads(d.pop("state_json"))
+        return d
+
+    def harness_history(self) -> list[dict]:
+        rows = self.db.execute("SELECT hash, parent, round, status, frozen FROM harness_versions"
+                               " ORDER BY created_at, round")
+        return [dict(r) for r in rows]
+
+    def record_rsi_round(self, round_id: int, record: dict) -> None:
+        self.db.execute("INSERT OR REPLACE INTO rsi_rounds VALUES (?,?,?)",
+                        (round_id, time.time(), json.dumps(record, default=str)))
+        self.db.commit()
+
+    def rsi_rounds(self) -> list[dict]:
+        return [json.loads(r["record_json"]) for r in
+                self.db.execute("SELECT record_json FROM rsi_rounds ORDER BY round")]
 
     def set_instance_status(self, instance_id: str, status: str, verify: dict | None = None) -> None:
         self.db.execute("UPDATE instances SET status=?, verify_json=COALESCE(?, verify_json)"
@@ -130,9 +224,15 @@ class Store:
 
     def instances(self, *, plugin: str | None = None, status: str | None = "active",
                   invariance: Iterable[Invariance] | None = None,
-                  max_exposures: int | None = None) -> list[tuple[TaskInstance, int]]:
+                  max_exposures: int | None = None, tier: str | Iterable[str] | None = None,
+                  round_id: int | None = None) -> list[tuple[TaskInstance, int]]:
         q = "SELECT data_json, exposures FROM instances WHERE 1=1"
         args: list[Any] = []
+        if tier is not None:
+            ts = [tier] if isinstance(tier, str) else list(tier)
+            q += f" AND tier IN ({','.join('?' * len(ts))})"; args.extend(ts)
+        if round_id is not None:
+            q += " AND round=?"; args.append(round_id)
         if plugin:
             q += " AND plugin=?"; args.append(plugin)
         if status:

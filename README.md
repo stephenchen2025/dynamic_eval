@@ -27,7 +27,8 @@ static eval ──plugin──▶  seeds ──transforms──▶ variants ─�
 ```bash
 pip install -e ".[dev]"
 dyneval demo --dir runs/demo     # ~10 s: pool → 30-agent calibration sweep → calibrate → three audits
-pytest -q                        # 60 tests, ~45 s
+pytest -q                        # 82 tests, ~30 s
+dyneval rsi demo --dir runs/rsi  # ~1 s: self-improving harness loop on simulated PostTrainBench
 ```
 
 The demo runs the bundled `pyfunc` plugin with simulated agents whose true parameters are known. Expected output:
@@ -48,6 +49,10 @@ transform difficulty shifts (logits, ± se):
 ```
 
 Reports land in `runs/demo/reports/*.md`. The demo stops CAT at SE ≤ 0.45, which takes about 9 items, so its θ values are rough (±0.45).
+
+## Self-improvement (RSI) loop
+
+`dyneval.rsi` uses the pool, gating and exposure machinery to evaluate an agent that improves itself. On PostTrainBench-style tasks, a frozen-model agent rewrites its harness (recipes, playbook, tools, budget policy) every round. Tasks are split into four tiers (train, selection, sealed, replay) that never share a test split. A change is kept only if it passes a paired acceptance gate with a noise band and an error budget across rounds. A leak critic, canary probes and rollback guard against cheating, and the report tracks the sealed score by round and transfer to a held-out base and benchmark. A simulated backend runs the whole loop with no GPU. See [`docs/RSI.md`](docs/RSI.md).
 
 ## Plugging in an eval
 
