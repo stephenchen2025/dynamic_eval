@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS results (
 CREATE INDEX IF NOT EXISTS idx_res_agent ON results(agent_id, phase);
 CREATE INDEX IF NOT EXISTS idx_res_campaign ON results(campaign_id);
 
+CREATE TABLE IF NOT EXISTS pool_rounds (
+    round INTEGER PRIMARY KEY,
+    created_at REAL,
+    retired INTEGER,
+    report_json TEXT
+);
+
 CREATE TABLE IF NOT EXISTS fits (
     fit_id TEXT PRIMARY KEY,
     created_at REAL,
@@ -148,10 +155,22 @@ class Store:
         self.db.commit()
 
     def retire_overexposed(self, max_exposures: int) -> int:
-        cur = self.db.execute("UPDATE instances SET status='retired' WHERE status='active' AND exposures >= ?",
-                              (max_exposures,))
+        """Retire generated variants served ``max_exposures`` times or more.
+        Canonical items stay: they are the public originals (already fully
+        exposed) and are needed as the paired baseline for contamination tests."""
+        cur = self.db.execute("UPDATE instances SET status='retired' WHERE status='active' AND exposures >= ?"
+                              " AND invariance != 'canonical'", (max_exposures,))
         self.db.commit()
         return cur.rowcount
+
+    def last_round(self) -> int:
+        r = self.db.execute("SELECT MAX(round) m FROM pool_rounds").fetchone()
+        return int(r["m"]) if r and r["m"] is not None else 0
+
+    def record_round(self, round_id: int, retired: int, report: dict) -> None:
+        self.db.execute("INSERT OR REPLACE INTO pool_rounds VALUES (?,?,?,?)",
+                        (round_id, time.time(), retired, json.dumps(report, default=str)))
+        self.db.commit()
 
     def pool_stats(self) -> list[dict]:
         rows = self.db.execute(

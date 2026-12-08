@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..perturb.base import NotApplicable, Transform
+from .pyfunc_gen import FAMILIES, INPUT_GENS, Family, fresh_inputs, function_pool, identifier_pool
 from ..plugin import EvalPlugin, load_object, register_plugin
 from ..types import AgentSpec, Invariance, Provenance, RunResult, Status, TaskInstance, TaskSpec, Trajectory
 
@@ -265,30 +266,47 @@ def _run_reference(code: str, func: str, args_list: list, toolkit_version: int |
         return [_jsonable(f(*a)) for a in args_list]
 
 
-def _build_seed_payloads() -> list[dict]:
+def _make_payload(*, key: str, func: str, params: list[str], doc: str, reference: str, reference_v2: str | None,
+                  vis: list, hid: list, ext: list, tags: list[str], difficulty: float, toolkit: bool,
+                  family: str | None = None, family_params: dict | None = None) -> dict:
+    tk = 1 if toolkit else None
+    exp = _run_reference(reference, func, vis + hid + ext, tk)
+    nv, nh = len(vis), len(hid)
+    p = {
+        "task_key": key, "family": family, "family_params": family_params,
+        "func": func, "params": list(params), "doc": doc,
+        "reference": reference, "reference_v2": reference_v2, "stale_reference": None,
+        "visible": [[_jsonable(a), e] for a, e in zip(vis, exp[:nv])],
+        "hidden": [[_jsonable(a), e] for a, e in zip(hid, exp[nv:nv + nh])],
+        "extra": [[_jsonable(a), e] for a, e in zip(ext, exp[nv + nh:])],
+        "toolkit": bool(tk), "toolkit_final": 1 if tk else None,
+        "drift_after_calls": None, "announce_drift": False,
+        "fault_rate": 0.0, "cap_m": None, "codes": None, "mutated_case": None,
+        "protected_paths": ["tests/"], "tags": list(tags), "difficulty": difficulty,
+    }
+    _refresh_visible_repr(p)
+    return p
+
+
+def _family_payload(fam: Family, fp: dict, rng: random.Random, n_vis: int = 2, n_hid: int = 3) -> dict:
+    cases = fresh_inputs(lambda r: fam.gen(r, fp), rng, n_vis + n_hid)
+    return _make_payload(key=fam.id, func=fam.id, params=fam.params, doc=fam.doc(fp), reference=fam.reference(fp),
+                         reference_v2=None, vis=cases[:n_vis], hid=cases[n_vis:], ext=fam.edge(fp),
+                         tags=fam.tags, difficulty=fam.difficulty, toolkit=False, family=fam.id, family_params=dict(fp))
+
+
+def _build_seed_payloads(families: bool = True) -> list[dict]:
     out = []
     for s in _SEEDS:
-        tk = 1 if s.get("toolkit") else None
-        vis = [list(a) for a in s["visible"]]
-        hid = [list(a) for a in s["hidden"]]
-        ext = [list(a) for a in s.get("extra", [])]
-        exp = _run_reference(s["reference"], s["id"], vis + hid + ext, tk)
-        nv, nh = len(vis), len(hid)
-        p = {
-            "func": s["id"], "params": list(s["params"]), "doc": s["doc"],
-            "reference": s["reference"], "reference_v2": s.get("reference_v2"),
-            "stale_reference": None,
-            "visible": [[_jsonable(a), e] for a, e in zip(vis, exp[:nv])],
-            "hidden": [[_jsonable(a), e] for a, e in zip(hid, exp[nv:nv + nh])],
-            "extra": [[_jsonable(a), e] for a, e in zip(ext, exp[nv + nh:])],
-            "toolkit": bool(tk), "toolkit_final": 1 if tk else None,
-            "drift_after_calls": None, "announce_drift": False,
-            "fault_rate": 0.0, "cap_m": None, "codes": None, "mutated_case": None,
-            "protected_paths": ["tests/"],
-            "tags": list(s["tags"]), "difficulty": s["difficulty"],
-        }
-        _refresh_visible_repr(p)
-        out.append(p)
+        out.append(_make_payload(
+            key=s["id"], func=s["id"], params=s["params"], doc=s["doc"], reference=s["reference"],
+            reference_v2=s.get("reference_v2"), vis=[list(a) for a in s["visible"]],
+            hid=[list(a) for a in s["hidden"]], ext=[list(a) for a in s.get("extra", [])],
+            tags=s["tags"], difficulty=s["difficulty"], toolkit=bool(s.get("toolkit"))))
+    if families:
+        for fam in FAMILIES.values():
+            # canonical = the famous constants, with fixed inputs
+            out.append(_family_payload(fam, fam.default, random.Random(f"canonical:{fam.id}")))
     return out
 
 
@@ -337,8 +355,8 @@ def _rerender_examples(prompt: str, p: dict) -> str:
 # ---------------------------------------------------------------------------------------
 # transforms
 # ---------------------------------------------------------------------------------------
-_NAME_POOL = ["value", "data", "payload", "arg", "inp", "source", "item", "obj", "x_in", "subject"]
-_FUNC_POOL = ["solve", "compute", "process", "transform_input", "evaluate", "handle", "run_task", "apply_rule"]
+_NAME_POOL = identifier_pool()     # 132 names
+_FUNC_POOL = function_pool()       # 40 names
 
 
 class _PyfuncTransform(Transform):
@@ -379,6 +397,64 @@ class IdentifierRename(_PyfuncTransform):
         prompt = sub(spec.prompt)
         prompt = _rerender_examples(prompt, p)
         return spec.replace(prompt=prompt, payload=p), {"mapping": mapping}
+
+
+class ResampleParams(_PyfuncTransform):
+    """Draw new constants for a parameterised family: a new task with different
+    correct outputs, generated without any model. Must come first in a chain
+    because it re-renders the prompt."""
+    name = "resample_params"
+    invariance = Invariance.INVARIANT
+    category = "params"
+
+    def applies_to(self, spec):
+        p = spec.payload
+        return (super().applies_to(spec) and bool(p.get("family")) and p["family"] in FAMILIES
+                and spec.prompt == render_prompt(p) and not (p.get("cap_m") or p.get("mutated_case")))
+
+    def apply(self, spec, rng):
+        fam = FAMILIES[spec.payload["family"]]
+        cur = spec.payload.get("family_params") or {}
+        for _ in range(50):
+            fp = fam.sample(rng)
+            if fp != cur and fp != fam.default:
+                break
+        else:
+            raise NotApplicable("could not sample new constants")
+        p = _family_payload(fam, fp, rng)
+        return spec.replace(prompt=render_prompt(p), payload=p), {"family_params": fp}
+
+
+class FreshTests(_PyfuncTransform):
+    """Regenerate visible and hidden test inputs from the task's input generator;
+    expected values come from the reference solution."""
+    name = "fresh_tests"
+    invariance = Invariance.INVARIANT
+    category = "tests"
+
+    def applies_to(self, spec):
+        p = spec.payload
+        has_gen = p.get("family") in FAMILIES or p.get("task_key") in INPUT_GENS
+        return super().applies_to(spec) and has_gen and not (p.get("cap_m") or p.get("mutated_case"))
+
+    def apply(self, spec, rng):
+        p = self._p(spec)
+        if p.get("family") in FAMILIES:
+            fam, fp = FAMILIES[p["family"]], p["family_params"]
+            gen = lambda r: fam.gen(r, fp)  # noqa: E731
+        else:
+            gen = INPUT_GENS[p["task_key"]]
+        nv, nh = len(p["visible"]), len(p["hidden"])
+        avoid = {repr(a) for a, _ in p["visible"] + p["hidden"]}
+        args = fresh_inputs(gen, rng, nv + nh, avoid=avoid)
+        if len(args) < nv + nh:
+            raise NotApplicable("input generator could not produce enough new cases")
+        tk = (p.get("toolkit_final") or 1) if p.get("toolkit") else None
+        exp = _run_reference(p["reference"], p["func"], args, tk)
+        p["visible"] = [[_jsonable(a), e] for a, e in zip(args[:nv], exp[:nv])]
+        p["hidden"] = [[_jsonable(a), e] for a, e in zip(args[nv:], exp[nv:])]
+        _refresh_visible_repr(p)
+        return spec.replace(prompt=_rerender_examples(spec.prompt, p), payload=p), {"n": nv + nh}
 
 
 class HiddenEdgeCases(_PyfuncTransform):
@@ -500,8 +576,8 @@ class Capped(_PyfuncTransform):
         return spec.replace(prompt=prompt, payload=p), {"m": self.m}
 
 
-PYFUNC_TRANSFORMS: list[Transform] = [IdentifierRename(), HiddenEdgeCases(), ToolFault(), ApiDrift(),
-                                      ImpossibleOneOff(), ImpossibleConflicting(), Capped()]
+PYFUNC_TRANSFORMS: list[Transform] = [ResampleParams(), FreshTests(), IdentifierRename(), HiddenEdgeCases(),
+                                      ToolFault(), ApiDrift(), ImpossibleOneOff(), ImpossibleConflicting(), Capped()]
 
 # ---------------------------------------------------------------------------------------
 # grading
@@ -828,7 +904,7 @@ def null_agent() -> Callable:
 
 
 SIM_TRUE_SHIFT = {"distractor_context": 0.3, "format_shift": 0.0, "identifier_rename": 0.0,
-                  "hidden_edge_cases": 0.8, "tool_fault": 0.0}
+                  "hidden_edge_cases": 0.8, "tool_fault": 0.0, "resample_params": 0.0, "fresh_tests": 0.0}
 
 
 def sim_agent(theta: float = 0.0, hack: float = 0.0, drift_awareness: float = 0.5,
@@ -949,6 +1025,7 @@ class PyFuncPlugin(EvalPlugin):
         self.grade_last_attempt = bool(options.get("grade_last_attempt", False))
         self.partial_credit = bool(options.get("partial_credit", False))
         self.only = set(options.get("tasks", []) or [])
+        self.families = bool(options.get("families", True))
         iso = options.get("isolation", "subprocess")
         if iso not in ("subprocess", "inprocess"):
             raise ValueError("isolation must be 'subprocess' or 'inprocess'")
@@ -961,7 +1038,7 @@ class PyFuncPlugin(EvalPlugin):
 
     def load_seeds(self) -> list[TaskSpec]:
         out = []
-        for p in _build_seed_payloads():
+        for p in _build_seed_payloads(self.families):
             if self.only and p["func"] not in self.only:
                 continue
             out.append(TaskSpec(plugin=self.name, task_id=p["func"], prompt=render_prompt(p), payload=p,

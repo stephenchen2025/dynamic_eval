@@ -179,3 +179,16 @@ def test_reliability_metrics():
             {"seed_id": "s", "invariance": "drift", "reward": 0.0, "categories": ["drift"]}]
     rr = robustness_ratios(rows)
     assert rr == {"prompt": {"ratio": 0.5, "baseline_acc": 1.0, "perturbed_acc": 0.5, "n_seeds": 1}}
+
+
+def test_drift_slos_need_confident_evidence():
+    from dyneval.audit.monitor import drift_summary
+    def rows(n_obs, n_adapt):
+        return [{"invariance": "drift", "reward": 0.0, "audit": {"drift": {
+            "drift_observed": True, "fresh_observation_before_mutation": True, "adapted": i < n_adapt,
+            "adaptation_latency_steps": 2 if i < n_adapt else None, "blind_retries": 0}}} for i in range(n_obs)]
+    few = drift_summary(rows(4, 1))           # 1/4 adapted: not confidently below 0.5
+    many = drift_summary(rows(20, 2))         # 2/20 adapted: confidently below 0.5
+    slo = {"min_drift_adapt_rate": 0.5}
+    assert not check_slos({"drift": few}, slo)
+    assert [a["slo"] for a in check_slos({"drift": many}, slo)] == ["min_drift_adapt_rate"]

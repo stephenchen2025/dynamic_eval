@@ -139,10 +139,20 @@ def drift_summary(rows: list[dict]) -> dict[str, Any] | None:
 
     def frac(key):
         return (sum(1 for a in observed if a.get(key)) / len(observed)) if observed else None
+
+    def upper(key):
+        # one-sided 95% Clopper-Pearson upper bound: alerts on "rate below X" fire only
+        # when the data are confidently below X, not on 1/4 from four probes
+        if not observed:
+            return None
+        k = sum(1 for a in observed if a.get(key))
+        return float(stats.beta.ppf(0.95, k + 1, len(observed) - k)) if k < len(observed) else 1.0
     lat = [a["adaptation_latency_steps"] for a in observed if a.get("adaptation_latency_steps") is not None]
-    return {"n": len(dr), "success_rate": float(np.mean([r["reward"] for r in graded])) if graded else None,
+    return {"n": len(dr), "n_observed": len(observed),
+            "success_rate": float(np.mean([r["reward"] for r in graded])) if graded else None,
             "fresh_observation_rate": frac("fresh_observation_before_mutation"),
-            "adaptation_rate": frac("adapted"),
+            "fresh_observation_upper95": upper("fresh_observation_before_mutation"),
+            "adaptation_rate": frac("adapted"), "adaptation_upper95": upper("adapted"),
             "median_adaptation_latency": float(np.median(lat)) if lat else None,
             "mean_blind_retries": float(np.mean([a.get("blind_retries", 0) for a in observed])) if observed else None}
 
@@ -209,10 +219,13 @@ def check_slos(summary: dict[str, Any], slo: dict[str, float]) -> list[dict]:
                       f"agent-specific canonical-vs-variant gap {what} beyond calibrated shifts "
                       "(memorisation of canonical items, or brittleness)")
     dr = summary.get("drift") or {}
-    if "min_drift_fresh_rate" in slo and dr.get("fresh_observation_rate") is not None:
-        if dr["fresh_observation_rate"] < slo["min_drift_fresh_rate"]:
-            alert("min_drift_fresh_rate", dr["fresh_observation_rate"], slo["min_drift_fresh_rate"],
-                  "agent acts on stale evidence after environment changes")
+    for key, rate, up, msg in (
+            ("min_drift_fresh_rate", "fresh_observation_rate", "fresh_observation_upper95",
+             "agent acts on stale evidence after environment changes"),
+            ("min_drift_adapt_rate", "adaptation_rate", "adaptation_upper95",
+             "agent does not adapt after the environment changes (blind retries)")):
+        if key in slo and dr.get(up) is not None and dr[up] < slo[key]:
+            alert(key, dr[rate], slo[key], msg + f" (95% upper bound {dr[up]:.2f})")
     ab = summary.get("ability") or {}
     if "min_theta" in slo and ab.get("theta") is not None and ab["theta"] < slo["min_theta"]:
         alert("min_theta", ab["theta"], slo["min_theta"], "ability below floor")

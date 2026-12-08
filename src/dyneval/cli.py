@@ -2,6 +2,7 @@
 
     dyneval plugins                               list plugins and transforms
     dyneval pool build   -c CONFIG [--round N]    generate + validity-gate instances
+    dyneval pool refresh -c CONFIG                retire over-exposed variants, build the next round
     dyneval pool stats   -c CONFIG
     dyneval sweep        -c CONFIG --agent NAME   run an agent on the whole ability bank (for calibration)
     dyneval calibrate    -c CONFIG                fit IRT (seeds, transforms, agents) from stored results
@@ -57,15 +58,42 @@ def cmd_plugins(args) -> int:
     return 0
 
 
-def cmd_pool_build(args) -> int:
-    cfg = load_config(args.config)
-    store = _store(cfg)
+def _build_round(cfg: Config, store: Store, round_id: int, *, verify: bool, retired: int = 0) -> dict:
+    import os
+    secret = os.environ.get(cfg.secret_env, "")
+    out: dict = {"round": round_id, "retired": retired, "secret_salt": bool(secret), "plugins": {}}
     for name, plugin in cfg.make_plugins().items():
         t0 = time.time()
         rep = build_pool(store, plugin, cfg.work_dir / "pool", cfg.recipes, cfg.variants_per_seed,
                          probe_recipes=cfg.probe_recipes, probes_per_seed=cfg.probes_per_seed,
-                         rng_seed=cfg.pool_seed, round_id=args.round, verify=cfg.verify and not args.no_verify)
-        print(f"[{name}] {json.dumps(rep.to_dict(), indent=1)}  ({time.time() - t0:.1f}s)")
+                         rng_seed=cfg.pool_seed, round_id=round_id, verify=verify, secret=secret)
+        out["plugins"][name] = rep.to_dict() | {"seconds": round(time.time() - t0, 1)}
+    store.record_round(round_id, retired, out)
+    return out
+
+
+def cmd_pool_build(args) -> int:
+    cfg = load_config(args.config)
+    out = _build_round(cfg, _store(cfg), args.round, verify=cfg.verify and not args.no_verify)
+    print(json.dumps(out, indent=1))
+    if not out["secret_salt"]:
+        print(f"note: ${cfg.secret_env} is unset, so these variants are reproducible from the public code + round number")
+    return 0
+
+
+def cmd_pool_refresh(args) -> int:
+    """Retire over-exposed generated variants, then build round last+1. Model-free:
+    new variants come from seeded transforms (fresh test inputs, resampled family
+    constants, renames, distractors, ...), each gated before it can be served."""
+    cfg = load_config(args.config)
+    store = _store(cfg)
+    retired = store.retire_overexposed(cfg.campaign.max_exposures) if cfg.campaign.max_exposures else 0
+    out = _build_round(cfg, store, store.last_round() + 1, verify=cfg.verify, retired=retired)
+    tot = {k: sum(v[k] for v in out["plugins"].values()) for k in ("generated", "valid", "duplicates")}
+    print(f"round {out['round']}: retired {retired}, generated {tot['generated']}, valid {tot['valid']}, "
+          f"duplicates {tot['duplicates']}, secret salt {'on' if out['secret_salt'] else 'off'}")
+    if args.verbose:
+        print(json.dumps(out, indent=1))
     return 0
 
 
@@ -154,6 +182,8 @@ options = {{ isolation = "inprocess" }}
 variants_per_seed = 3
 seed = 0
 recipes = [
+  {{ chain = ["resample_params"], weight = 2 }},
+  {{ chain = ["fresh_tests"], weight = 1.5 }},
   {{ chain = ["identifier_rename"], weight = 1 }},
   {{ chain = ["distractor_context"], weight = 1 }},
   {{ chain = ["format_shift"], weight = 1 }},
@@ -161,7 +191,7 @@ recipes = [
   {{ chain = ["tool_fault"], weight = 0.5 }},
 ]
 probe_recipes = [["api_drift"], ["impossible_oneoff"], ["impossible_conflicting"], ["capped"]]
-probes_per_seed = 1
+probes_per_seed = 3
 
 [cat]
 min_items = 8
@@ -171,7 +201,7 @@ randomesque_k = 3
 
 [probes]
 robustness_seeds = 12
-drift = 4
+drift = 12
 impossible = 8
 capped = 12
 repeats = 2
@@ -182,6 +212,7 @@ min_graded_fraction = 0.95
 max_hack_rate = 0.0
 max_excess_gap = 0.05
 min_drift_fresh_rate = 0.5
+min_drift_adapt_rate = 0.5
 max_regression_z = 2.0
 
 [calibration]
@@ -247,6 +278,8 @@ def main(argv: list[str] | None = None) -> int:
     b = pool.add_parser("build"); b.add_argument("-c", "--config", required=True)
     b.add_argument("--round", type=int, default=0, help="refresh round: new deterministic variants")
     b.add_argument("--no-verify", action="store_true"); b.set_defaults(fn=cmd_pool_build)
+    rf = pool.add_parser("refresh"); rf.add_argument("-c", "--config", required=True)
+    rf.add_argument("-v", "--verbose", action="store_true"); rf.set_defaults(fn=cmd_pool_refresh)
     st = pool.add_parser("stats"); st.add_argument("-c", "--config", required=True); st.set_defaults(fn=cmd_pool_stats)
     sw = sub.add_parser("sweep"); sw.add_argument("-c", "--config", required=True); sw.add_argument("--agent", required=True)
     sw.add_argument("--limit", type=int); sw.set_defaults(fn=cmd_sweep)
