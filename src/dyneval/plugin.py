@@ -140,7 +140,8 @@ def _load_entry_points() -> None:
 def _load_builtins() -> None:
     # Built-ins register themselves on import; this makes them available even
     # when the package is used from a source checkout without installation.
-    for mod in ("dyneval.plugins.pyfunc", "dyneval.plugins.harbor", "dyneval.plugins.posttrain"):
+    for mod in ("dyneval.plugins.pyfunc", "dyneval.plugins.harbor", "dyneval.plugins.posttrain",
+                "dyneval.plugins.swesweep"):
         importlib.import_module(mod)
 
 
