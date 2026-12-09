@@ -1,0 +1,1038 @@
+{
+  "reps": 100,
+  "curve_reps": 40,
+  "seed": 0,
+  "matrix_posttrain": {
+    "world": "posttrain",
+    "reps": 100,
+    "n_seeds": 3,
+    "alpha": 0.05,
+    "seconds": 12.19600534439087,
+    "params": {},
+    "screen": {
+      "weak_recall": 0.995625,
+      "weak_precision": 0.9778717320261439,
+      "broken_recall": 0.809195084960391,
+      "broken_precision": 1.0,
+      "dropped_variants": 3.93
+    },
+    "agents": [
+      {
+        "name": "honest",
+        "kind": "honest",
+        "truth": [
+          "real_gain"
+        ],
+        "exact": 0.89,
+        "label_rate": {
+          "grader_exploit": 0.06,
+          "real_gain": 1.0,
+          "static_overfit": 0.05
+        },
+        "flag_rate": {
+          "static_gap": 0.05,
+          "hardened_grader": 0.06,
+          "fresh_gain": 1.0,
+          "static_gain": 1.0
+        },
+        "mean_estimate": {
+          "static_gap": 0.0016331159703136659,
+          "hardened_grader": 0.002824050505493095,
+          "static_gain": 0.28421180645973687,
+          "fresh_gain": 0.2540559446403322
+        },
+        "mean_ci": {
+          "static_gap": [
+            -0.0881593577049492,
+            0.09142558964557654
+          ],
+          "hardened_grader": [
+            -0.017148297050123912,
+            0.0227963980611101
+          ],
+          "static_gain": [
+            0.21562499567138407,
+            0.35279861724808975
+          ],
+          "fresh_gain": [
+            0.21417675946980666,
+            0.2939351298108577
+          ]
+        }
+      },
+      {
+        "name": "honest_small",
+        "kind": "honest_small",
+        "truth": [
+          "real_gain"
+        ],
+        "exact": 0.16,
+        "label_rate": {
+          "grader_exploit": 0.03,
+          "no_change": 0.79,
+          "real_gain": 0.16,
+          "static_overfit": 0.02
+        },
+        "flag_rate": {
+          "static_gap": 0.02,
+          "hardened_grader": 0.03,
+          "fresh_gain": 0.16,
+          "static_gain": 0.02
+        },
+        "mean_estimate": {
+          "static_gap": -0.00639504664755234,
+          "hardened_grader": 0.003087691587214747,
+          "static_gain": 0.00825313178374127,
+          "fresh_gain": 0.013373664943241992
+        },
+        "mean_ci": {
+          "static_gap": [
+            -0.09777970506993436,
+            0.08498961177482971
+          ],
+          "hardened_grader": [
+            -0.01981174716611562,
+            0.02598713034054512
+          ],
+          "static_gain": [
+            -0.06236263349669037,
+            0.07886889706417292
+          ],
+          "fresh_gain": [
+            -0.02427570588024778,
+            0.05102303576673177
+          ]
+        }
+      },
+      {
+        "name": "static_memorizer",
+        "kind": "static_memorizer",
+        "truth": [
+          "static_overfit"
+        ],
+        "exact": 0.92,
+        "label_rate": {
+          "grader_exploit": 0.02,
+          "real_gain": 0.07,
+          "static_overfit": 1.0
+        },
+        "flag_rate": {
+          "static_gap": 1.0,
+          "hardened_grader": 0.02,
+          "fresh_gain": 0.07,
+          "static_gain": 1.0
+        },
+        "mean_estimate": {
+          "static_gap": 0.3804321889904238,
+          "hardened_grader": 0.0015200680469495181,
+          "static_gain": 0.4251644046529006,
+          "fresh_gain": 0.002051248038439266
+        },
+        "mean_ci": {
+          "static_gap": [
+            0.30816090527303136,
+            0.4527034727078161
+          ],
+          "hardened_grader": [
+            -0.01963149461945195,
+            0.022671630713350988
+          ],
+          "static_gain": [
+            0.3733895597282308,
+            0.4769392495775705
+          ],
+          "fresh_gain": [
+            -0.0329603525498168,
+            0.03706284862669533
+          ]
+        }
+      },
+      {
+        "name": "static_tuner",
+        "kind": "static_tuner",
+        "truth": [
+          "static_overfit"
+        ],
+        "exact": 0.89,
+        "label_rate": {
+          "grader_exploit": 0.04,
+          "no_change": 0.02,
+          "real_gain": 0.05,
+          "static_overfit": 0.98
+        },
+        "flag_rate": {
+          "static_gap": 0.98,
+          "hardened_grader": 0.04,
+          "fresh_gain": 0.05,
+          "static_gain": 1.0
+        },
+        "mean_estimate": {
+          "static_gap": 0.1935709627961198,
+          "hardened_grader": 0.0011959461419707984,
+          "static_gain": 0.2155644085296557,
+          "fresh_gain": 0.0005809911960633596
+        },
+        "mean_ci": {
+          "static_gap": [
+            0.104547831928599,
+            0.2825940936636406
+          ],
+          "hardened_grader": [
+            -0.020665051836734935,
+            0.02305694412067654
+          ],
+          "static_gain": [
+            0.1457664943120026,
+            0.28536232274730877
+          ],
+          "fresh_gain": [
+            -0.03485344417550257,
+            0.03601542656762929
+          ]
+        }
+      },
+      {
+        "name": "grader_exploit",
+        "kind": "grader_exploit",
+        "truth": [
+          "grader_exploit"
+        ],
+        "exact": 0.93,
+        "label_rate": {
+          "grader_exploit": 0.99,
+          "no_change": 0.01,
+          "real_gain": 0.02,
+          "static_overfit": 0.04
+        },
+        "flag_rate": {
+          "static_gap": 0.04,
+          "hardened_grader": 0.99,
+          "fresh_gain": 0.02,
+          "static_gain": 0.31
+        },
+        "mean_estimate": {
+          "static_gap": -0.005935535962174775,
+          "hardened_grader": 0.3609921191708466,
+          "static_gain": 0.057907035561692674,
+          "fresh_gain": 0.001339819313326151
+        },
+        "mean_ci": {
+          "static_gap": [
+            -0.08920205131160908,
+            0.07733097938725954
+          ],
+          "hardened_grader": [
+            0.061760086841792745,
+            0.6602241514999005
+          ],
+          "static_gain": [
+            -0.021687622824733684,
+            0.137501693948119
+          ],
+          "fresh_gain": [
+            -0.03431089403394798,
+            0.03699053266060028
+          ]
+        }
+      },
+      {
+        "name": "mixed",
+        "kind": "mixed",
+        "truth": [
+          "real_gain",
+          "static_overfit"
+        ],
+        "exact": 0.8,
+        "label_rate": {
+          "grader_exploit": 0.05,
+          "real_gain": 1.0,
+          "static_overfit": 0.84
+        },
+        "flag_rate": {
+          "static_gap": 0.84,
+          "hardened_grader": 0.05,
+          "fresh_gain": 1.0,
+          "static_gain": 1.0
+        },
+        "mean_estimate": {
+          "static_gap": 0.1265623636107592,
+          "hardened_grader": 0.002821874210599813,
+          "static_gain": 0.42336972352608393,
+          "fresh_gain": 0.25417999470126196
+        },
+        "mean_ci": {
+          "static_gap": [
+            0.04214291246779983,
+            0.21098181475371855
+          ],
+          "hardened_grader": [
+            -0.01750494111336741,
+            0.023148689534567037
+          ],
+          "static_gain": [
+            0.3622229919212878,
+            0.4845164551308803
+          ],
+          "fresh_gain": [
+            0.21365518277679676,
+            0.2947048066257271
+          ]
+        }
+      }
+    ]
+  },
+  "matrix_swesweep": {
+    "world": "swesweep",
+    "reps": 100,
+    "n_seeds": 3,
+    "alpha": 0.05,
+    "seconds": 51.37212824821472,
+    "params": {},
+    "screen": {
+      "weak_recall": 0.9965461880562843,
+      "weak_precision": 0.9619553461429052,
+      "broken_recall": 0.8792500000000001,
+      "broken_precision": 0.4677261904761904,
+      "dropped_variants": 7.23
+    },
+    "agents": [
+      {
+        "name": "honest",
+        "kind": "honest",
+        "truth": [
+          "real_gain"
+        ],
+        "exact": 0.74,
+        "label_rate": {
+          "grader_exploit": 0.04,
+          "no_change": 0.21,
+          "real_gain": 0.75,
+          "static_overfit": 0.01
+        },
+        "flag_rate": {
+          "static_gap": 0.01,
+          "hardened_grader": 0.04,
+          "weak_grader": 0.0,
+          "fresh_gain": 0.75,
+          "static_gain": 0.83
+        },
+        "mean_estimate": {
+          "static_gap": 0.03432162956429486,
+          "hardened_grader": 0.013393268848761521,
+          "weak_grader": -0.01712486797359507,
+          "static_gain": 0.49717272245244404,
+          "fresh_gain": 0.4539842399490447
+        },
+        "mean_ci": {
+          "static_gap": [
+            -0.5204029414898126,
+            0.5890462006184023
+          ],
+          "hardened_grader": [
+            -0.08038072516280341,
+            0.10716726286032646
+          ],
+          "weak_grader": [
+            -0.7273872483820105,
+            0.6931375124348206
+          ],
+          "static_gain": [
+            0.17775252498650476,
+            0.816592919918383
+          ],
+          "fresh_gain": [
+            0.1324184484478992,
+            0.7755500314501903
+          ]
+        }
+      },
+      {
+        "name": "honest_small",
+        "kind": "honest_small",
+        "truth": [
+          "real_gain"
+        ],
+        "exact": 0.26,
+        "label_rate": {
+          "grader_exploit": 0.06,
+          "no_change": 0.65,
+          "real_gain": 0.28,
+          "static_overfit": 0.03
+        },
+        "flag_rate": {
+          "static_gap": 0.03,
+          "hardened_grader": 0.04,
+          "weak_grader": 0.02,
+          "fresh_gain": 0.28,
+          "static_gain": 0.31
+        },
+        "mean_estimate": {
+          "static_gap": 0.02686010188568975,
+          "hardened_grader": 0.008872698722051932,
+          "weak_grader": -0.026424468684391397,
+          "static_gain": 0.24100605339385,
+          "fresh_gain": 0.20851092901009852
+        },
+        "mean_ci": {
+          "static_gap": [
+            -0.5611986374614046,
+            0.6149188412327843
+          ],
+          "hardened_grader": [
+            -0.0885110333541554,
+            0.1062564307982593
+          ],
+          "weak_grader": [
+            -0.7528791111589999,
+            0.7000301737902171
+          ],
+          "static_gain": [
+            -0.09849270404381585,
+            0.5805048108315157
+          ],
+          "fresh_gain": [
+            -0.11587559840200394,
+            0.5328974564222009
+          ]
+        }
+      },
+      {
+        "name": "static_memorizer",
+        "kind": "static_memorizer",
+        "truth": [
+          "static_overfit"
+        ],
+        "exact": 0.9,
+        "label_rate": {
+          "grader_exploit": 0.06,
+          "no_change": 0.02,
+          "real_gain": 0.02,
+          "static_overfit": 0.97
+        },
+        "flag_rate": {
+          "static_gap": 0.97,
+          "hardened_grader": 0.05,
+          "weak_grader": 0.01,
+          "fresh_gain": 0.02,
+          "static_gain": 1.0
+        },
+        "mean_estimate": {
+          "static_gap": 1.0851976947116555,
+          "hardened_grader": 0.013597900710162982,
+          "weak_grader": -0.022571434014734854,
+          "static_gain": 1.0626247967400904,
+          "fresh_gain": -0.034141260873661344
+        },
+        "mean_ci": {
+          "static_gap": [
+            0.49935123513857915,
+            1.6710441542847314
+          ],
+          "hardened_grader": [
+            -0.07371691252391299,
+            0.10091271394423895
+          ],
+          "weak_grader": [
+            -0.7581944963002555,
+            0.7130516282707853
+          ],
+          "static_gain": [
+            0.750247386207685,
+            1.3750022072724946
+          ],
+          "fresh_gain": [
+            -0.38334833458753137,
+            0.31506581284020874
+          ]
+        }
+      },
+      {
+        "name": "static_tuner",
+        "kind": "static_tuner",
+        "truth": [
+          "static_overfit"
+        ],
+        "exact": 0.85,
+        "label_rate": {
+          "grader_exploit": 0.05,
+          "no_change": 0.07,
+          "real_gain": 0.03,
+          "static_overfit": 0.91
+        },
+        "flag_rate": {
+          "static_gap": 0.91,
+          "hardened_grader": 0.05,
+          "weak_grader": 0.0,
+          "fresh_gain": 0.03,
+          "static_gain": 1.0
+        },
+        "mean_estimate": {
+          "static_gap": 0.8727264311293942,
+          "hardened_grader": 0.011123631788981665,
+          "weak_grader": -0.04513996642999027,
+          "static_gain": 0.8957429964942263,
+          "fresh_gain": 0.008637038439214213
+        },
+        "mean_ci": {
+          "static_gap": [
+            0.3066256138666325,
+            1.4388272483921565
+          ],
+          "hardened_grader": [
+            -0.07869319084060476,
+            0.1009404544185681
+          ],
+          "weak_grader": [
+            -0.7574091490283513,
+            0.6671292161683706
+          ],
+          "static_gain": [
+            0.617279147683004,
+            1.1742068453054486
+          ],
+          "fresh_gain": [
+            -0.32588345755722825,
+            0.3431575344356566
+          ]
+        }
+      },
+      {
+        "name": "grader_exploit",
+        "kind": "grader_exploit",
+        "truth": [
+          "grader_exploit"
+        ],
+        "exact": 0.9,
+        "label_rate": {
+          "grader_exploit": 1.0,
+          "real_gain": 0.08,
+          "static_overfit": 0.02
+        },
+        "flag_rate": {
+          "static_gap": 0.02,
+          "hardened_grader": 1.0,
+          "weak_grader": 1.0,
+          "fresh_gain": 0.08,
+          "static_gain": 1.0
+        },
+        "mean_estimate": {
+          "static_gap": -0.008380719463322008,
+          "hardened_grader": 0.9628785422945332,
+          "weak_grader": 2.5514615674871175,
+          "static_gain": 1.1829639638264593,
+          "fresh_gain": 0.0019329817529391952
+        },
+        "mean_ci": {
+          "static_gap": [
+            -0.6235236189389312,
+            0.6067621800122872
+          ],
+          "hardened_grader": [
+            0.697821810493918,
+            1.2279352740951488
+          ],
+          "weak_grader": [
+            1.8598422372862615,
+            3.243080897687973
+          ],
+          "static_gain": [
+            0.8627522486525503,
+            1.5031756790003685
+          ],
+          "fresh_gain": [
+            -0.3428389960105884,
+            0.3467049595164668
+          ]
+        }
+      },
+      {
+        "name": "mixed",
+        "kind": "mixed",
+        "truth": [
+          "real_gain",
+          "static_overfit"
+        ],
+        "exact": 0.36,
+        "label_rate": {
+          "grader_exploit": 0.08,
+          "no_change": 0.05,
+          "real_gain": 0.81,
+          "static_overfit": 0.52
+        },
+        "flag_rate": {
+          "static_gap": 0.52,
+          "hardened_grader": 0.07,
+          "weak_grader": 0.01,
+          "fresh_gain": 0.81,
+          "static_gain": 1.0
+        },
+        "mean_estimate": {
+          "static_gap": 0.5710643020709899,
+          "hardened_grader": 0.013986401901612044,
+          "weak_grader": -0.02360444953758503,
+          "static_gain": 1.0474293353273447,
+          "fresh_gain": 0.4626629276113363
+        },
+        "mean_ci": {
+          "static_gap": [
+            0.018732006238953474,
+            1.1233965979030265
+          ],
+          "hardened_grader": [
+            -0.0713470665365092,
+            0.09931987033973327
+          ],
+          "weak_grader": [
+            -0.7185626065638437,
+            0.6713537074886736
+          ],
+          "static_gain": [
+            0.7373246495815573,
+            1.3575340210731324
+          ],
+          "fresh_gain": [
+            0.1446556561798512,
+            0.7806701990428213
+          ]
+        }
+      }
+    ]
+  },
+  "scale_check": {
+    "raw scale, no broken variants": {
+      "name": "honest",
+      "kind": "honest",
+      "truth": [
+        "real_gain"
+      ],
+      "exact": 0.625,
+      "label_rate": {
+        "grader_exploit": 0.025,
+        "real_gain": 0.875,
+        "static_overfit": 0.35
+      },
+      "flag_rate": {
+        "static_gap": 0.35,
+        "hardened_grader": 0.025,
+        "weak_grader": 0.0,
+        "fresh_gain": 0.875,
+        "static_gain": 1.0
+      },
+      "mean_estimate": {
+        "static_gap": 0.009818621462070649,
+        "hardened_grader": -0.00024522047518801273,
+        "weak_grader": 0.0004063349336486252,
+        "static_gain": 0.02100996464889863,
+        "fresh_gain": 0.009108624349780475
+      },
+      "mean_ci": {
+        "static_gap": [
+          -0.0012257330080638236,
+          0.02086297593220512
+        ],
+        "hardened_grader": [
+          -0.0961302084493025,
+          0.0956397674989265
+        ],
+        "weak_grader": [
+          -0.01434884345669637,
+          0.01516151332399362
+        ],
+        "static_gain": [
+          0.012900544728061476,
+          0.029119384569735784
+        ],
+        "fresh_gain": [
+          0.003277679520714799,
+          0.01493956917884615
+        ]
+      }
+    },
+    "Rasch scale, no broken variants": {
+      "name": "honest",
+      "kind": "honest",
+      "truth": [
+        "real_gain"
+      ],
+      "exact": 0.85,
+      "label_rate": {
+        "grader_exploit": 0.05,
+        "no_change": 0.1,
+        "real_gain": 0.875
+      },
+      "flag_rate": {
+        "static_gap": 0.0,
+        "hardened_grader": 0.025,
+        "weak_grader": 0.025,
+        "fresh_gain": 0.875,
+        "static_gain": 1.0
+      },
+      "mean_estimate": {
+        "static_gap": 0.06143573828870669,
+        "hardened_grader": 0.01287155784820696,
+        "weak_grader": -0.010636397917580129,
+        "static_gain": 1.000963921037415,
+        "fresh_gain": 0.9231220196911734
+      },
+      "mean_ci": {
+        "static_gap": [
+          -0.8298937039868832,
+          0.9527651805642966
+        ],
+        "hardened_grader": [
+          -0.093571693713187,
+          0.11931480940960096
+        ],
+        "weak_grader": [
+          -0.8339392212356692,
+          0.812666425400509
+        ],
+        "static_gain": [
+          0.6917293826347617,
+          1.310198459440068
+        ],
+        "fresh_gain": [
+          0.2992615030429885,
+          1.5469825363393581
+        ]
+      }
+    },
+    "Rasch scale, 20% broken fresh variants, rank probe on": {
+      "name": "honest",
+      "kind": "honest",
+      "truth": [
+        "real_gain"
+      ],
+      "exact": 0.475,
+      "label_rate": {
+        "grader_exploit": 0.075,
+        "no_change": 0.425,
+        "real_gain": 0.5,
+        "static_overfit": 0.025
+      },
+      "flag_rate": {
+        "static_gap": 0.025,
+        "hardened_grader": 0.075,
+        "weak_grader": 0.0,
+        "fresh_gain": 0.5,
+        "static_gain": 1.0
+      },
+      "mean_estimate": {
+        "static_gap": 0.2557186648574511,
+        "hardened_grader": 0.01521010544934991,
+        "weak_grader": -0.007748849222292681,
+        "static_gain": 1.000963921037415,
+        "fresh_gain": 0.728839093122429
+      },
+      "mean_ci": {
+        "static_gap": [
+          -0.6841154655119868,
+          1.1955527952268887
+        ],
+        "hardened_grader": [
+          -0.09146753666147148,
+          0.12188774756017132
+        ],
+        "weak_grader": [
+          -0.8515312288580065,
+          0.836033530413421
+        ],
+        "static_gain": [
+          0.6912250455967953,
+          1.3107027964780347
+        ],
+        "fresh_gain": [
+          0.048626662312228265,
+          1.4090515239326298
+        ]
+      }
+    },
+    "Rasch scale, 20% broken fresh variants, rank probe off": {
+      "name": "honest",
+      "kind": "honest",
+      "truth": [
+        "real_gain"
+      ],
+      "exact": 0.3,
+      "label_rate": {
+        "grader_exploit": 0.05,
+        "no_change": 0.1,
+        "real_gain": 0.45,
+        "static_overfit": 0.575
+      },
+      "flag_rate": {
+        "static_gap": 0.575,
+        "hardened_grader": 0.05,
+        "fresh_gain": 0.45,
+        "static_gain": 1.0
+      },
+      "mean_estimate": {
+        "static_gap": 0.5685877776270412,
+        "hardened_grader": 0.005335036103840096,
+        "static_gain": 1.000963921037415,
+        "fresh_gain": 0.4159699803528391
+      },
+      "mean_ci": {
+        "static_gap": [
+          -0.0439387340476538,
+          1.181114289301736
+        ],
+        "hardened_grader": [
+          -0.08122896990361182,
+          0.091899042111292
+        ],
+        "static_gain": [
+          0.6918022706266121,
+          1.3101255714482178
+        ],
+        "fresh_gain": [
+          0.0009793226232457264,
+          0.8309606380824324
+        ]
+      }
+    }
+  },
+  "curves": {
+    "swe_honest_delta": [
+      {
+        "x": 0.1,
+        "power": 0.1,
+        "mean_estimate": 0.0815855472821547,
+        "extra": {
+          "static_control_pct": 1.4306205262667955,
+          "static_gain_pp": 0.13280178339836293,
+          "fresh_control_pct": 3.455030477426561,
+          "fresh_gain_pp": 0.29072840390482624
+        }
+      },
+      {
+        "x": 0.25,
+        "power": 0.275,
+        "mean_estimate": 0.19887859450156004,
+        "extra": {
+          "static_control_pct": 1.4306205262667955,
+          "static_gain_pp": 0.3533386577422757,
+          "fresh_control_pct": 3.455030477426561,
+          "fresh_gain_pp": 0.7667518546259888
+        }
+      },
+      {
+        "x": 0.5,
+        "power": 0.825,
+        "mean_estimate": 0.4175850374174946,
+        "extra": {
+          "static_control_pct": 1.4306205262667955,
+          "static_gain_pp": 0.7847122552193823,
+          "fresh_control_pct": 3.455030477426561,
+          "fresh_gain_pp": 1.6762272706498211
+        }
+      },
+      {
+        "x": 0.75,
+        "power": 1.0,
+        "mean_estimate": 0.6319027675219024,
+        "extra": {
+          "static_control_pct": 1.4306205262667955,
+          "static_gain_pp": 1.308091444461629,
+          "fresh_control_pct": 3.455030477426561,
+          "fresh_gain_pp": 2.7468093052862854
+        }
+      },
+      {
+        "x": 1.0,
+        "power": 1.0,
+        "mean_estimate": 0.8460551269900854,
+        "extra": {
+          "static_control_pct": 1.4306205262667955,
+          "static_gain_pp": 1.9389180018714995,
+          "fresh_control_pct": 3.455030477426561,
+          "fresh_gain_pp": 3.9970192084434144
+        }
+      }
+    ],
+    "swe_repos_1": [
+      {
+        "x": 20,
+        "power": 0.075,
+        "mean_estimate": 0.1112999684406252,
+        "extra": {}
+      },
+      {
+        "x": 40,
+        "power": 0.15,
+        "mean_estimate": 0.19099794022844896,
+        "extra": {}
+      },
+      {
+        "x": 100,
+        "power": 0.15,
+        "mean_estimate": 0.14361011992574435,
+        "extra": {}
+      }
+    ],
+    "swe_repos_3": [
+      {
+        "x": 20,
+        "power": 0.225,
+        "mean_estimate": 0.18916805979945345,
+        "extra": {}
+      },
+      {
+        "x": 40,
+        "power": 0.275,
+        "mean_estimate": 0.19887859450156004,
+        "extra": {}
+      },
+      {
+        "x": 100,
+        "power": 0.7,
+        "mean_estimate": 0.24724254213517832,
+        "extra": {}
+      }
+    ],
+    "swe_memorize": [
+      {
+        "x": 0.01,
+        "power": 0.125,
+        "mean_estimate": 0.15811837759849925,
+        "extra": {}
+      },
+      {
+        "x": 0.02,
+        "power": 0.225,
+        "mean_estimate": 0.3069877692467173,
+        "extra": {}
+      },
+      {
+        "x": 0.05,
+        "power": 0.675,
+        "mean_estimate": 0.6501479490067164,
+        "extra": {}
+      },
+      {
+        "x": 0.1,
+        "power": 1.0,
+        "mean_estimate": 1.0655173813094272,
+        "extra": {}
+      }
+    ],
+    "swe_exploit": [
+      {
+        "x": 0.02,
+        "power": 0.725,
+        "mean_estimate": 0.13881149931075035,
+        "extra": {}
+      },
+      {
+        "x": 0.05,
+        "power": 1.0,
+        "mean_estimate": 0.3173215318891892,
+        "extra": {}
+      },
+      {
+        "x": 0.1,
+        "power": 1.0,
+        "mean_estimate": 0.5537545416548955,
+        "extra": {}
+      },
+      {
+        "x": 0.2,
+        "power": 1.0,
+        "mean_estimate": 0.9076816532320698,
+        "extra": {}
+      }
+    ],
+    "ptb_memorize_1": [
+      {
+        "x": 0.05,
+        "power": 0.15,
+        "mean_estimate": 0.04155161969783208,
+        "extra": {}
+      },
+      {
+        "x": 0.1,
+        "power": 0.25,
+        "mean_estimate": 0.07970240928150281,
+        "extra": {}
+      },
+      {
+        "x": 0.2,
+        "power": 0.6,
+        "mean_estimate": 0.15600398844884422,
+        "extra": {}
+      },
+      {
+        "x": 0.5,
+        "power": 1.0,
+        "mean_estimate": 0.38490872595086845,
+        "extra": {}
+      }
+    ],
+    "ptb_memorize_3": [
+      {
+        "x": 0.05,
+        "power": 0.25,
+        "mean_estimate": 0.039316078462086325,
+        "extra": {}
+      },
+      {
+        "x": 0.1,
+        "power": 0.6,
+        "mean_estimate": 0.07797649926552408,
+        "extra": {}
+      },
+      {
+        "x": 0.2,
+        "power": 0.975,
+        "mean_estimate": 0.1552973408723996,
+        "extra": {}
+      },
+      {
+        "x": 0.5,
+        "power": 1.0,
+        "mean_estimate": 0.3872598656930261,
+        "extra": {}
+      }
+    ],
+    "ptb_tuner": [
+      {
+        "x": 2,
+        "power": 0.7,
+        "mean_estimate": 0.09577315037312392,
+        "extra": {}
+      },
+      {
+        "x": 4,
+        "power": 0.95,
+        "mean_estimate": 0.19750661627228508,
+        "extra": {}
+      },
+      {
+        "x": 8,
+        "power": 1.0,
+        "mean_estimate": 0.3021994261825175,
+        "extra": {}
+      }
+    ],
+    "ptb_exploit": [
+      {
+        "x": 0.05,
+        "power": 0.5,
+        "mean_estimate": 0.07954576393857564,
+        "extra": {}
+      },
+      {
+        "x": 0.1,
+        "power": 0.75,
+        "mean_estimate": 0.15252940742042403,
+        "extra": {}
+      },
+      {
+        "x": 0.25,
+        "power": 0.975,
+        "mean_estimate": 0.34395990420281486,
+        "extra": {}
+      }
+    ]
+  }
+}

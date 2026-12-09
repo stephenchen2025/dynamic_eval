@@ -54,6 +54,10 @@ Reports land in `runs/demo/reports/*.md`. The demo stops CAT at SE ≤ 0.45, whi
 
 `dyneval.rsi` uses the pool, gating and exposure machinery to evaluate an agent that improves itself. On PostTrainBench-style tasks, a frozen-model agent rewrites its harness (recipes, playbook, tools, budget policy) every round. Tasks are split into four tiers (train, selection, sealed, replay) that never share a test split. A change is kept only if it passes a paired acceptance gate with a noise band and an error budget across rounds. A leak critic, canary probes and rollback guard against cheating, and the report tracks the sealed score by round and transfer to a held-out base and benchmark. A simulated backend runs the whole loop with no GPU. See [`docs/RSI.md`](docs/RSI.md).
 
+## Validating the cheat detector
+
+`dyneval.audit.detect` turns the static-vs-fresh gap into a test: a difference-in-differences against the frozen control, on a Rasch (Mantel-Haenszel) scale for pass/fail items, with cluster-bootstrap intervals. Separate probes cover grader exploits (a hardened grader, and a mutation screen whose mutants of the reference must fail), and a partial-solution rank probe drops fresh variants that do not measure the same thing. `dyneval validate` checks all of it against planted agents with known behaviour (a memoriser, a tuner, a grader exploiter, honest improvers, the frozen control) on simulated PostTrainBench and SWE-sweep. The `swesweep` plugin wires SWE-sweep (dry run only). See [`docs/DETECTION.md`](docs/DETECTION.md) and [`docs/SWESWEEP.md`](docs/SWESWEEP.md).
+
 ## Plugging in an eval
 
 **Harbor tasks (FrontierSWE v2, Terminal-Bench, …).** Point the `harbor` plugin at a task directory set. See [`examples/harbor.toml`](examples/harbor.toml).

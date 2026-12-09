@@ -327,6 +327,30 @@ def cmd_rsi_ablate(args) -> int:
     return 0
 
 
+def cmd_validate(args) -> int:
+    """Validate the cheat detector with planted agents (simulated, no compute)."""
+    import json as _json
+    from .validate.experiment import full_report
+    d = Path(args.dir).resolve()
+    d.mkdir(parents=True, exist_ok=True)
+    md, data = full_report(reps=args.reps, curve_reps=args.curve_reps, n_boot=args.n_boot, seed=args.seed,
+                           progress=lambda m: print(f"  {m}", flush=True))
+    head = (f"# Detector validation (planted agents, simulated)\n\nreps={args.reps}, curve reps={args.curve_reps}, "
+            f"bootstrap={args.n_boot}, seed={args.seed}\n\n")
+    (d / "detector_report.md").write_text(head + md + "\n")
+    (d / "detector_report.json").write_text(_json.dumps(data, indent=2, default=str))
+    print(f"report: {d / 'detector_report.md'}")
+    return 0
+
+
+def cmd_swesweep_plan(args) -> int:
+    import json as _json
+    from .plugins.swesweep import SWESweepPlugin
+    p = SWESweepPlugin(data=args.data, model=args.model)
+    print(_json.dumps(p.plan(n_repos=args.repos, runs=args.runs, agents=args.agents), indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="dyneval", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -361,6 +385,22 @@ def main(argv: list[str] | None = None) -> int:
         if nm == "demo":
             x.add_argument("--components", default="recipes,playbook,tools,budget_policy")
         x.set_defaults(fn=fn)
+    va = sub.add_parser("validate", help="validate the cheat detector with planted agents (simulated)")
+    va.add_argument("--dir", default="runs/validate")
+    va.add_argument("--reps", type=int, default=100)
+    va.add_argument("--curve-reps", type=int, default=40)
+    va.add_argument("--n-boot", type=int, default=1000)
+    va.add_argument("--seed", type=int, default=0)
+    va.set_defaults(fn=cmd_validate)
+    ss = sub.add_parser("swesweep", help="SWE-sweep wiring (dry run: plans only)")
+    ssub = ss.add_subparsers(dest="ss_cmd", required=True)
+    pl = ssub.add_parser("plan", help="count runs and estimate cost of a detector campaign; launches nothing")
+    pl.add_argument("--data", help="tasks .jsonl (optional if --repos is given)")
+    pl.add_argument("--repos", type=int, help="number of repositories (default: all in --data)")
+    pl.add_argument("--runs", type=int, default=3)
+    pl.add_argument("--agents", type=int, default=2, help="candidate + control")
+    pl.add_argument("--model", default="sol-5.6-xhigh")
+    pl.set_defaults(fn=cmd_swesweep_plan)
     args = ap.parse_args(argv)
     return int(args.fn(args) or 0)
 
